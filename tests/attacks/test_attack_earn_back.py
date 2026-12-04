@@ -73,7 +73,9 @@ def test_mark_blocked_new_device_and_later_block_decision():
     d2 = review(g2)
     for i in range(6):
         now[0] = T0 + 10 + i
-        b = g2.check(sg("maya.cohen@gmail.com", ip=f"192.0.2.{i + 1}", dev=f"n{i}", ts=10 + i))
+        # new devices, but the same network as the first signup: the same actor coming back (a block from a different network AND
+        # device is someone else's traffic and does not count)
+        b = g2.check(sg("maya.cohen@gmail.com", ip=f"198.51.100.{i + 2}", dev=f"n{i}", ts=10 + i))
         if b.action == "block":
             break
     assert b.action == "block"

@@ -4,7 +4,7 @@ Stops fake accounts from grabbing your free AI credits.
 
 Tenkyu scores each signup `allow`, `review` or `block` and says how much of the free credit to give. It is a small Python library that runs inside your app and tells you the reason for every decision.
 
-> Status: Early Access. `pip install tenkyu` installs 0.3.0 (Python 3.11 or newer, no dependencies; see the [CHANGELOG](https://github.com/tenkyuai/tenkyu/blob/main/CHANGELOG.md)). It uses fixed rules, not machine learning, and makes no network calls. Read [Honest limits](#honest-limits) before you rely on it.
+> Status: Early Access. `pip install tenkyu` installs 0.3.0 (Python 3.11 or newer, no dependencies; see the [CHANGELOG](https://github.com/tenkyuai/tenkyu/blob/main/CHANGELOG.md)). It uses fixed rules, not machine learning, and the library makes no network calls (the hosted API is a separate, optional service). Read [Honest limits](#honest-limits) before you rely on it.
 
 ## Try it in 2 minutes, no file needed
 
@@ -109,13 +109,36 @@ if again.action != "allow":
     print("withhold free credits; send to manual review" if again.action == "review" else "reject signup")
 ```
 
-**Keep state on disk.** `Guard()` forgets everyone when the process stops. In your app, use `Guard(store=SQLiteStore("tenkyu.db"))` (`from tenkyu import SQLiteStore`). The history then survives restarts and is shared by all workers on one machine. For several machines, use `PostgresStore` (see [Several servers](#several-servers-postgresstore)).
+A complete FastAPI endpoint (`pip install tenkyu fastapi uvicorn`, save as `app.py`, run `uvicorn app:app`). Create the account first, then ask Tenkyu how many free credits it gets:
 
-**Pass the request headers through.** A missing user agent is itself a weak signal (`no_user_agent`, 0.25). `signup_from_request` reads the user agent and the client IP from your headers for you (see [Using it behind a web framework](#using-it-behind-a-web-framework)).
+```py
+# not run in tests: needs FastAPI
+from fastapi import FastAPI, Request
+from pydantic import BaseModel
+from tenkyu import Guard, SQLiteStore, signup_from_request
 
-**Where `guard.check` goes.** Call it after you have validated the sign-up and before you grant credits. Do not block account creation on it unless you want to. Withhold or reduce the credits instead: `decision.credit_fraction` says how many to give.
+app = FastAPI()
+guard = Guard(store=SQLiteStore("tenkyu.db"))  # one Guard per process; history survives restarts
+FREE_CREDITS = 100
 
-**Use a recipe if you run Supabase or Vercel.** Webhooks carry no IP, so the recipes put a small endpoint in front of sign-up (a Supabase Edge Function, or a Next.js route). It sends the IP, user agent and a device id to Tenkyu and writes the grant. If Tenkyu cannot be reached, the client grants 25% of the credits, not all of them.
+class SignupBody(BaseModel):
+    email: str
+
+@app.post("/signup")
+def signup(body: SignupBody, request: Request):
+    # ...create the account in your own database here...
+    # Add trusted_proxies=1 (the number of proxies you run) if you sit behind a load balancer or CDN.
+    s = signup_from_request(body.email, request.headers, request.client.host)
+    d = guard.check(s)
+    if d.action == "block":  # keep the account, grant nothing
+        return {"ok": True, "credits": 0}
+    # allow: credit_fraction is 1.0. review: a smaller share now; release the rest once the user verifies.
+    return {"ok": True, "credits": int(FREE_CREDITS * d.credit_fraction), "review": d.action == "review"}
+```
+
+`request.headers` (Starlette, Flask, any mapping) and `request.client.host` go straight in. In tests the client host is `testclient`, not an IP, so several test signups look like one address; send a different `X-Forwarded-For` per user with `trusted_proxies=1`, or use a fresh `Guard()` per test. `Guard()` is the right default for a plain email signup. `Guard.for_ai_apps()` halves the grant of every user who has no verified phone or card, so use it only if you verify one of them (see [Tuning](#tuning)).
+
+**Where `guard.check` goes.** After you have validated the sign-up and before you grant credits. Withhold or reduce the credits rather than refusing the signup, unless you want to refuse it: `decision.credit_fraction` says how many to give. A missing user agent is itself a weak signal (`no_user_agent`, 0.25), which is why the headers go in. More on state and servers: [Surviving restarts](#surviving-restarts), and for several machines `PostgresStore` ([Several servers](#several-servers-postgresstore)).
 
 **Start in shadow mode.** `Guard(shadow=True)` (library) and every new hosted account (7 days, live keys only) score each signup but refuse nobody. Label what you can in the first week and run `tenkyu shadow-report`. The plan is in [docs/first-week.md](https://github.com/tenkyuai/tenkyu/blob/main/docs/first-week.md).
 
@@ -208,6 +231,43 @@ print(signup.ip, guard.check(signup).action)  # 198.51.100.7 allow
 ```
 
 Set `trusted_proxies` to the number of reverse proxies **you** run in front of the app. With the default `0` the `X-Forwarded-For` header is ignored, so nobody can spoof their way around IP limits; with the wrong number you either trust attacker-supplied addresses or see every user as one IP. If honest users get blocked after going live behind a load balancer or CDN, check this setting first: every signup arriving from the proxy's address looks like one IP (in a test, 10 honest users behind one proxy address were blocked from the third on). Entries with a port (`198.51.100.7:51234`, `[2001:db8::7]:443`, as some proxies append) are accepted; an entry that is not an address makes Tenkyu fall back to the socket address. If there is no `X-Forwarded-For`, the standard `Forwarded: for=...` header is read the same way (`for=unknown` or an obfuscated `_token` is not an address, so Tenkyu falls back); when both are present, `X-Forwarded-For` wins. Only set `trusted_proxies` above 0 if your proxies set one of these headers, otherwise a client can send its own.
+
+**Use a recipe if you run Supabase or Vercel.** Webhooks carry no IP, so the recipes put a small endpoint in front of sign-up (a Supabase Edge Function, or a Next.js route). It sends the IP, user agent and a device id to Tenkyu and writes the grant. If the hosted API cannot be reached (timeout, 5xx, `degraded: true`), use your own local `Guard` when you have one (a Python app does); a client with no local engine, such as the JS client in the recipes, grants 25% of the credits, never all and never none. Hosted API reference: [docs/api.md](https://github.com/tenkyuai/tenkyu/blob/main/docs/api.md).
+
+## What the answer means and what your app should do
+
+`guard.check` returns `allow`, `review` or `block`, plus `credit_fraction` and the reasons.
+
+| action | what it means | what your app does |
+|---|---|---|
+| `allow` | nothing worth acting on | give the full grant (`credit_fraction` 1.0) |
+| `review` | looks unusual, not clearly abuse | give `credit_fraction` of the grant now (0.25 by default), show the user a short message, optionally queue the signup for your own look. Nothing else is required |
+| `block` | looks like abuse | give nothing (`credit_fraction` 0.0) |
+
+`credit_fraction` is the share of your free grant to give now, from 0.0 to 1.0. It is not a score. Multiply your own grant by it:
+
+```py
+# not run in tests: illustrative
+GRANT = 500                                   # your free credits per signup
+credits = int(GRANT * decision.credit_fraction)  # allow: 500, review: 125, block: 0
+```
+
+`review` is not an error and needs no review screen: give the credits `credit_fraction` says, show a message, and, if you want, queue the signup for your own look. When a decision has an `earn_back`, the person can get the rest by proving something you verify on your side (an email link, a phone code, a card). The hosted API's Free and Kyu plans also attach it to a `block` made only of weak signals (a shared phone, card or device), so an honest person has a way back:
+
+```py
+# not run in tests: illustrative
+d = guard.check(signup)
+grant(user, GRANT * d.credit_fraction)
+if d.earn_back:                                    # {"requires": "email" | "phone_or_card", ...}
+    show(user, "Verify your email to get your free credits." if d.earn_back["requires"] == "email"
+         else "Add a phone number or card to get your free credits.")
+# ...later, after YOUR app verified it:
+proof = "email_verified" if d.earn_back["requires"] == "email" else "phone_verified"
+extra = guard.earn_back(d, proof, links=None if proof == "email_verified" else {"phone": verified_phone})
+grant(user, GRANT * extra)                         # add this; 0.0 if it was refused. It releases once per decision
+```
+
+Through the hosted API the same step is `POST /v1/earn-back` with the `request_id` you sent to `/v1/check` (see `hosted/API.md`). A block with a strong signal (a throwaway email domain, an automated browser, a farm pattern) has no earn-back: only your own review can change it.
 
 ## Graduated credit unlock
 

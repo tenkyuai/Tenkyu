@@ -1,17 +1,18 @@
 # Pricing
 
-## The model
+## The plans
 
-| | Price | What you get | Status |
-|---|---|---|---|
-| Library | free forever, MIT | the Python library you run inside your own app: no key, no network calls | available now (`pip install tenkyu`) |
-| Hosted API | 1,000 free checks every month | a shared store across servers, a dashboard, and the same scoring as the library | **launching soon** |
-| Hosted API, extra checks | $10 for a pack of 10,000 checks | prepaid; one check is spent per signup you score | **launching soon** |
+| | Free | Kyu | Ginga | Enterprise |
+|---|---|---|---|---|
+| Price | $0 | $15/month or $144/year | $199/month or $1,990/year | Custom |
+| Hosted checks | 1,000 a month | 25,000 a month | 250,000 a month | Your volume |
+| What you get | The library, 1,000 hosted checks a month, and the free signup audit | Everything in Free, plus the shared farmer network, a daily disposable-domain list, and alerts | Everything in Kyu, plus drip credits that unlock as real users use them, usage signals after signup, a real-time network, plain reasons on every decision with a way back for honest users, a day-7 money-saved report, learning from your labels, 10 seats, custom rules and webhooks | Everything in Ginga, plus volume pricing, an uptime promise and a DPA |
 
-- No subscription. You never get a monthly bill.
-- The 1,000 free checks renew each month and do not roll over. Purchased checks never expire. Free checks are spent first.
-- When you run out, the API still answers (from your own history, with `credits_exhausted: true`) and never charges you. It does not break your signup flow.
-- The library stays free and is not a trial. The hosted API is for people who want one shared history across servers without running a database.
+- The library is MIT licensed, free forever, and is not a trial: `pip install tenkyu` (on PyPI, 0.3.0). It needs no key and makes no network calls.
+- The free signup audit runs in your browser: your file is read there and is not uploaded.
+- The hosted service is not generally available yet. It is in invite-only 7-day trials in shadow mode, where Tenkyu only watches and reports and nobody is refused. Prices above are what the plans are planned to cost, not a promise, and nobody has paid yet.
+- The shared farmer network needs independent reports from two to three customers before it blocks someone, so one customer's mistake does not spread.
+- [TODO(Or): write what happens when a plan's checks run out. The old text said the API keeps answering and never charges; confirm that still holds for the new plans before keeping it.]
 
 The billing rules live with the hosted service, which is private.
 
@@ -35,8 +36,8 @@ Re-checked on 2026-11-18 (INTEL c24): rows with an "opened" date above were read
 
 Reading: the cheapest paid plans cluster at $50 to $100 a month, and the roundup (published by one of the vendors in it) lists none of its eight tools as open source or self-hosted. Free tiers are not small: Kaidn gives 10,000 events a month, WorkOS 1,000 checks, Fingerprint 1,000 calls. A solo builder protecting a free tier is covered for free at low volume, which is why the hosted API has a free monthly allowance and no subscription (see stress-test.md).
 
-## Why $10 per 10,000 checks
-That is $1 per 1,000 checks, well under the $50 to $100 a month that the cheapest paid plans above ask, and there is no monthly commitment. It is reasoning from list prices only. No one has been asked.
+## Why these prices
+Kyu at $15 a month sits well under the $50 to $100 entry plans in the table. Ginga at $199 a month is for apps where farmers cost real money and the extra features (drip credits, labels, reports) pay for themselves. This is reasoning from list prices only. No one has been asked, and the numbers may change after the trials.
 
 ## What would change the numbers
 - If friends say they would run the free library forever and never pay for hosting, the paid plan needs a different reason to exist (a shared store is the obvious one).

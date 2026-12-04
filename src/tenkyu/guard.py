@@ -149,8 +149,11 @@ PROXY_MODE = "corroborated"  # "off" | "corroborated" | "soft" (see tenkyu.proxy
 DEVICE_CROWD_MAX = 5  # accounts one device can carry in 7 days and still look like a household
 DOMAIN_BURST_MIN_SHAPE = 0.5  # domain_burst counts only for a domain that already looks a little odd
 CROWD_MAX_DOMAIN_SHAPE = 0.3  # an own domain this normal-looking can still be a school or startup crowd
-CROWD_MAX_PER_HOUR = 60  # a big class signing up together; past this one IP is a farm, crowd or not
+CROWD_MAX_PER_HOUR = 60  # a big class signing up together: up to here a crowd may release the rest with a verified email
 CROWD_MAX_PER_DAY = 200
+CROWD_REVIEW_FACTOR = 3  # up to this many times the caps above, a clean identity is still only ever reviewed, never blocked by IP
+                         # volume alone (one griefer or one event behind a shared IP must not lock honest people out), but the
+                         # way back is a verified phone or card. Only far above that, or with another signal, does the IP block.
 DOMAIN_SPREAD_NETWORKS = 6  # a small domain seen from this many /24s within one hour
 NETWORK_BURST_ALONE = 15  # signups from one network in 10 minutes that count with no other risk signal
 EARN_BACK_WINDOW = 30 * 86400.0  # a release is remembered this long (one per signup); a phone or card is counted over it
@@ -197,7 +200,8 @@ class Guard:
                  extra_disposable=(), credit_fractions: Optional[dict] = None,
                  starter_fraction: Optional[float] = None, surge_threshold: Optional[int] = None,
                  shadow: bool = False, log=None, link_secret: Optional[bytes] = None,
-                 network_daily_cap: Optional[int] = NETWORK_DAILY_CAP, default_country_code: Optional[str] = None):
+                 network_daily_cap: Optional[int] = NETWORK_DAILY_CAP, default_country_code: Optional[str] = None,
+                 advisory_signals=(), unmarked_block_signals=()):
         """starter_fraction: cap on credit_fraction for signups without a verified phone or card link
         (for example 0.5). surge_threshold: when this many unverified signups are released credits within an
         hour, the next ones get credit_fraction 0 until verified. shadow: score and record everything, but
@@ -215,7 +219,15 @@ class Guard:
         `+972501234567` are one phone and the same digits in another country are not. Without it (None) the country is
         unknown: international numbers lose their country code (a longest-match table of ITU codes) and are compared
         by national number, so national and international forms still match, at the price of treating one national
-        number in two different countries as one phone. Keys made with and without it do not match."""
+        number in two different countries as one phone. Keys made with and without it do not match.
+        advisory_signals: names of signals (usually of your own `extra_signals`) that count towards the score but can never
+        be the reason for a block: when the signals NOT in this set would not reach `block_at` on their own, a block becomes
+        a review (with a verified phone or card as the way back). Use it for evidence you did not collect yourself, such as
+        a report from another app. unmarked_block_signals: names of weak signals (a household, a shared device); a block made
+        only of them is not remembered as a block, so it cannot be used to refuse the earn_back of someone else's signup
+        (a third party sending aliases of an address). Both are empty by default, which keeps the earlier behaviour."""
+        self.advisory_signals = frozenset(str(n) for n in advisory_signals)
+        self.unmarked_block_signals = frozenset(str(n) for n in unmarked_block_signals)
         if network_daily_cap is not None and (isinstance(network_daily_cap, bool) or not isinstance(network_daily_cap, int) or network_daily_cap < 1):
             raise ValueError("network_daily_cap must be a positive integer, or None to turn it off")
         self.network_daily_cap = network_daily_cap
@@ -289,17 +301,69 @@ class Guard:
         keeps raw values). A caller that keeps its own record of a decision persists this, never the raw email or device."""
         return (self._blind(norm) if norm else None, self._blind(dev) if dev else None)
 
-    def _blocked_count_tokens(self, e_tok, d_tok, now: float) -> int:
+    def _net_token(self, ip) -> Optional[str]:
+        """The store-blinded network group (/24, /64...) of an IP, or None. Persisted by a caller that keeps its own record of
+        a decision (never the address itself)."""
+        net = _net_group(ip_key(ip)) if isinstance(ip, str) and ip.strip() else None
+        return self._blind(net) if net else None
+
+    def _mark_block(self, norm, dev, net, now: float) -> None:
+        """Remember a block of this email. Besides the plain mark (`blocked:e:`), a block that came from a signup also records WHERE
+        it came from (network and device), so a block made by someone else's traffic (a different network AND device than the
+        owner's) can be told from the owner's own (see _blocked_email). The origin rows carry the email as their value, so
+        forgetting the email removes them with it."""
+        e_tok, d_tok = self._blocked_subject(norm, dev)
+        st = self.store
+        if e_tok:
+            st.add(f"blocked:e:{e_tok}", ts=now)
+            n_tok = self._blind(net) if net else None
+            if n_tok or d_tok:
+                st.add(f"blocked:eo:{e_tok}", norm, ts=now)  # a mark with a known origin
+                if n_tok:
+                    st.add(f"blocked:en:{e_tok}:{n_tok}", norm, ts=now)
+                if d_tok:
+                    st.add(f"blocked:ed:{e_tok}:{d_tok}", norm, ts=now)
+                if n_tok and d_tok:
+                    st.add(f"blocked:eb:{e_tok}:{n_tok}:{d_tok}", norm, ts=now)
+        if d_tok:
+            st.add(f"blocked:d:{d_tok}", ts=now)
+
+    def _blocked_email(self, e_tok, n_tok, d_tok, now: float, foreign: bool = False) -> int:
+        """Blocks of this email in 30 days that count against a signup coming from network `n_tok` / device `d_tok`: the ones with
+        no known origin (mark_blocked, older marks) and the ones from the same network or the same device. With neither a
+        network nor a device to compare, every block counts. `foreign=True` returns the others: blocks made from a different
+        network AND device (someone else's traffic)."""
+        st = self.store
+        total = st.count(f"blocked:e:{e_tok}", EARN_BACK_WINDOW, now)
+        if not (n_tok or d_tok) or total == 0:
+            return 0 if foreign else total
+        tagged = st.count(f"blocked:eo:{e_tok}", EARN_BACK_WINDOW, now)
+        same = 0
+        if tagged:
+            if n_tok:
+                same += st.count(f"blocked:en:{e_tok}:{n_tok}", EARN_BACK_WINDOW, now)
+            if d_tok:
+                same += st.count(f"blocked:ed:{e_tok}:{d_tok}", EARN_BACK_WINDOW, now)
+            if n_tok and d_tok:
+                same -= st.count(f"blocked:eb:{e_tok}:{n_tok}:{d_tok}", EARN_BACK_WINDOW, now)
+        if foreign:
+            return max(0, tagged - same)
+        return max(0, total - tagged) + same
+
+    def _blocked_count_tokens(self, e_tok, d_tok, now: float, net_tok=None, origin: bool = True) -> int:
+        """Blocks that count against an email / device in the last 30 days. `net_tok` (see _net_token) is the network of the signup
+        being protected: a block of the email made from a different network and device is someone else's traffic and is not
+        counted. `origin=False` counts every block of the email (a decision stored before origins were recorded)."""
         n = 0
         if e_tok:
-            n += self.store.count(f"blocked:e:{e_tok}", EARN_BACK_WINDOW, now)
+            n += self._blocked_email(e_tok, net_tok, d_tok, now) if origin else self.store.count(f"blocked:e:{e_tok}", EARN_BACK_WINDOW, now)
         if d_tok:
             n += self.store.count(f"blocked:d:{d_tok}", EARN_BACK_WINDOW, now)
         return n
 
-    def _blocked_count(self, norm, dev, now: float) -> int:
-        """Block decisions seen for this email or device in the last 30 days."""
-        return self._blocked_count_tokens(*self._blocked_subject(norm, dev), now)
+    def _blocked_count(self, norm, dev, now: float, net_tok=None) -> int:
+        """Block decisions seen for this email or device in the last 30 days (see _blocked_count_tokens)."""
+        return self._blocked_count_tokens(*self._blocked_subject(norm, dev), now, net_tok=net_tok)
 
     def mark_blocked(self, email: Optional[str] = None, device_id: Optional[str] = None) -> None:
         """Tell Guard an email or device was blocked or confirmed as a farmer outside Guard (your own review): an
@@ -310,7 +374,7 @@ class Guard:
         with self._lock:
             e_tok, d_tok = self._blocked_subject(norm, dev)
             if e_tok:
-                self.store.add(f"blocked:e:{e_tok}", ts=now)
+                self.store.add(f"blocked:e:{e_tok}", ts=now)  # no origin: it counts against every later signup of the email
             if d_tok:
                 self.store.add(f"blocked:d:{d_tok}", ts=now)
 
@@ -329,7 +393,7 @@ class Guard:
         info = decision._earn
         if decision.earn_back is None or info is None:
             return 0.0
-        blocked = self._blocked_count(info["norm"], info["dev"], self.clock()) > info["blocked"]
+        blocked = self._blocked_count(info["norm"], info["dev"], self.clock(), info.get("net")) > info["blocked"]
         return self.redeem_earn_back(info["key"], decision.earn_back["requires"], decision.credit_fraction, proof,
                                      links if links is not None else info["links"], blocked=blocked)[0]
 
@@ -414,7 +478,15 @@ class Guard:
             S.invalid_email(norm, signup.email), S.disposable_email(norm, self.disposable), S.headless_agent(signup.user_agent),
             L.lookalike_signal(norm, signup.email), L.obfuscation_signal(signup.email)]
 
-        if norm and st.count(f"email:{norm}", 30 * 86400, now) >= 1:
+        net_tok = self._blind(net) if net else None
+        seen_email = st.count(f"email:{norm}", 30 * 86400, now) if norm else 0
+        if seen_email:
+            # Signups of this email that were BLOCKED, from a different network AND device than this one, are someone else's
+            # traffic (a third party using the owner's address from its own place): they got nothing, so they do not make this
+            # signup a repeat. The same network or device coming back still does.
+            e_tok = self._blind(norm)
+            seen_email -= min(seen_email, self._blocked_email(e_tok, net_tok, self._blind(dev) if dev else None, now, foreign=True))
+        if seen_email >= 1:
             forms_seen = st.values(f"emailform:{norm}", 30 * 86400, now)
             if forms_seen and S.is_plain(signup.email, norm) and blind("plain") not in forms_seen:
                 # The plain address arrives after only aliases of it were used: the aliases squatted the owner's inbox.
@@ -473,8 +545,11 @@ class Guard:
                 continue
 
         sigs = [s for s in found if s is not None]
-        if (ip and st.count(f"ip:{ip}", 3600, now) < CROWD_MAX_PER_HOUR and st.count(f"ip:{ip}", 86400, now) < CROWD_MAX_PER_DAY
-                and self._clean_identity(signup, norm, sigs, dev_single_net, builtin_ids)):
+        ip_hour = st.count(f"ip:{ip}", 3600, now) if ip else 0
+        ip_day = st.count(f"ip:{ip}", 86400, now) if ip else 0
+        clean = bool(ip) and self._clean_identity(signup, norm, sigs, dev_single_net, builtin_ids)
+        shared_ip_review = False
+        if clean and ip_hour < CROWD_MAX_PER_HOUR and ip_day < CROWD_MAX_PER_DAY:
             # A school, office or carrier NAT puts many honest people behind one IP. When this signup is otherwise a
             # clean, distinct identity (a plain address at a big mailbox provider or a school, never seen before, its own device id
             # used by no other account, a normal browser), IP volume alone means a crowd, not a farm: it can cost
@@ -483,6 +558,14 @@ class Guard:
                 if s.name in ("ip_burst", "ip_velocity", "device_reuse") and id(s) in builtin_ids:
                     soft_ids.add(id(s))
                     crowd_ids.add(id(s))
+        elif (clean and ip_hour < CROWD_MAX_PER_HOUR * CROWD_REVIEW_FACTOR and ip_day < CROWD_MAX_PER_DAY * CROWD_REVIEW_FACTOR):
+            # Too many for a classroom, too few to call a farm: still a clean, distinct identity behind a shared address (an
+            # event, a campus, a carrier, or one griefer who filled the hour). Never a block by IP volume alone, but not a
+            # "crowd" either: a verified email is free for a farmer with real inboxes, so the way back is a phone or card.
+            for s in sigs:
+                if s.name in ("ip_burst", "ip_velocity") and id(s) in builtin_ids:
+                    soft_ids.add(id(s))
+                    shared_ip_review = True
         if ip:
             # Rotating residential proxies: weak, soft signals (see tenkyu.proxy). They count only when this signup
             # already has a real risk signal: an iPhone crowd on one carrier shares a browser string too.
@@ -514,6 +597,13 @@ class Guard:
         score = 1.0 - keep
         action = BLOCK if score >= self.block_at else REVIEW if score >= self.review_at else ALLOW
         firing = [s for s in sigs if s.score > 0]
+        if action == BLOCK and self.advisory_signals:
+            own_keep = 1.0
+            for s in sigs:
+                if s.name not in self.advisory_signals:
+                    own_keep *= 1.0 - max(0.0, min(1.0, s.score if isinstance(s.score, (int, float)) and not math.isnan(s.score) else 0.0))
+            if 1.0 - own_keep < self.block_at:
+                action = REVIEW  # evidence from outside (advisory_signals) never produces a block that your own signals would not
         if action == BLOCK and firing and all(_is_soft(s, soft_ids) for s in firing):
             action = REVIEW  # a shared device and a busy network look like a household or a campus: never a block alone
         if action == REVIEW and firing and all(s.name == "domain_burst" and id(s) in builtin_ids for s in firing):
@@ -530,6 +620,9 @@ class Guard:
             action = REVIEW
         sigs.sort(key=lambda s: -s.score)
         decision = Decision(action, score, [s.reason for s in sigs], sigs, self.credit_fractions[action])
+        if shared_ip_review and action == REVIEW and not verified and decision.credit_fraction > 0:
+            # a check with a way back, not a block: no credit until a phone or card is verified (earn_back asks for it)
+            decision.credit_fraction, decision.limit = 0.0, "shared address: verify a phone or card to unlock"
         if not verified and decision.credit_fraction > 0:
             if self.surge_threshold is not None and st.count("surge:released", 3600, now) >= self.surge_threshold:
                 decision.credit_fraction, decision.limit = 0.0, "surge guard: verify a phone or card to unlock"
@@ -545,7 +638,7 @@ class Guard:
             earn = {"requires": requires, "reason": EARN_REASONS[requires]}
             subject = ("e:" + norm) if norm else ("d:" + dev) if dev else ("i:" + ip) if ip else None
             decision._earn = {"key": subject if subject is not None else f"n:{now}:{id(decision)}", "links": signup.links, "norm": norm, "dev": dev,
-                              "blocked": self._blocked_count(norm, dev, now), "subject": self._blocked_subject(norm, dev)}
+                              "blocked": self._blocked_count(norm, dev, now, net_tok), "subject": self._blocked_subject(norm, dev), "net": net_tok}
         if self.shadow:
             decision.shadow_action, decision.would_credit_fraction, decision.would_limit = decision.action, decision.credit_fraction, decision.limit
             decision.action, decision.credit_fraction, decision.limit = ALLOW, self.credit_fractions[ALLOW], None
@@ -558,12 +651,11 @@ class Guard:
                 st.add("surge:released", ts=now)
             for k in links:
                 st.add(k, ts=now)
-            if action == BLOCK:  # remembered so an earn_back for an earlier signup of this email or device is refused
-                e_tok, d_tok = self._blocked_subject(norm, dev)
-                if e_tok:
-                    st.add(f"blocked:e:{e_tok}", ts=now)
-                if d_tok:
-                    st.add(f"blocked:d:{d_tok}", ts=now)
+            # evidence from outside (advisory_signals) never makes a block, so it does not make one strong either
+            own_firing = [s for s in firing if s.name not in self.advisory_signals]
+            weak_only = bool(own_firing) and all(s.name in self.unmarked_block_signals and id(s) in builtin_ids for s in own_firing)
+            if action == BLOCK and not weak_only:  # remembered so an earn_back for an earlier signup of this email or device is refused
+                self._mark_block(norm, dev, net, now)
             if net:
                 st.add(f"net:{net}", ts=now)
                 if action == ALLOW:  # a full grant (the pre-shadow action): what the daily cap counts
