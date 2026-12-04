@@ -20,8 +20,46 @@ export interface EarnBackResult {
   would_extra_credit_fraction?: number;
   would_grant?: boolean;
 }
+/** What a running-totals report to `activity()` carries (see hosted/API.md, "POST /v1/activity"). */
+export interface ActivityReport {
+  /** The `id` of the `check()` decision (it must carry a `drip`). */
+  decision_id: string;
+  requests: number;
+  /** At most `requests`. */
+  distinct_prompts: number;
+  /** At most `requests`. */
+  sessions: number;
+  active_minutes: number;
+  /** Share of the signup's FULL grant used so far (1 = the whole grant), not credits. */
+  credits_used: number;
+  /** Seconds from signup to the first use. */
+  first_use_seconds: number;
+  /** Optional, at most 20: keyed hashes YOU computed (HMAC-SHA256 with your own secret, hex). Never prompts. */
+  prompt_fingerprints?: string[];
+}
+export interface ActivityResult {
+  /** The share of the FULL grant THIS report released: add `GRANT * release` to what you granted. */
+  release: number;
+  /** Everything released through `activity()` for the decision so far: reconcile on it after a lost response. */
+  released_total: number;
+  verdict: "ok" | "watch" | "farmer";
+  reasons: string[];
+  /** Shadow mode only: nothing is released; `would_release` and `would_released_total` say what would have been. */
+  shadow?: boolean;
+  would_release?: number;
+  would_released_total?: number;
+  restored?: boolean;
+}
+/** The slow credit release of the Ginga plan: grant `now` of the FULL grant at signup, the `held` rest follows real use. */
+export interface Drip {
+  now: number;
+  held: number;
+  release: "on_activity";
+}
+
 export type ErrorCode =
   | "unauthorized"
+  | "plan_required"
   | "invalid_request"
   | "rate_limited"
   | "not_found"
@@ -72,6 +110,12 @@ export interface Decision {
   would_action?: Action;
   /** Shadow mode only: the credit_fraction (0 to 1) Tenkyu would have returned. */
   would_credit_fraction?: number;
+  /**
+   * Ginga plan only, on allow and review, never on block, and only when the decision's row is stored. Grant
+   * `GRANT * drip.now` at signup instead of `GRANT * credit_fraction` (use `grantFraction(decision)`), keep `id`, and
+   * report use through `activity()` to release the held rest. In shadow mode ignore it (the grant stays `credit_fraction`, which is 1).
+   */
+  drip?: Drip;
   /** Review only: the proof that releases the rest of the grant (see `earnBack`). */
   earn_back?: EarnBackRequirement;
   /** Shadow mode only: the `earn_back` the real (review) decision would have carried. */
@@ -84,7 +128,7 @@ export interface Decision {
 }
 
 export interface Usage {
-  plan: "free" | "prepaid";
+  plan: "free" | "prepaid" | "kyu" | "ginga";
   period_start: string;
   checks_this_period: number;
   free_remaining: number;
@@ -169,6 +213,16 @@ export function degradedDecision(
   };
 }
 
+/**
+ * The share of your FULL grant to give at signup: `drip.now` on a Ginga decision (the rest is held until `activity()`
+ * releases it), else `credit_fraction`. Shadow mode, a degraded decision and every other plan have no usable drip, so they
+ * get `credit_fraction`. `Math.round(GRANT * grantFraction(d))` is the credits.
+ */
+export function grantFraction(d: Decision): number {
+  if (d.shadow === true || d.degraded === true || d.drip === undefined) return d.credit_fraction;
+  return Math.min(d.drip.now, d.credit_fraction);
+}
+
 interface Reply {
   status: number;
   body: unknown;
@@ -250,11 +304,29 @@ export class Tenkyu {
     return (await this.#request("POST", "/v1/earn-back", body)) as EarnBackResult;
   }
 
+  /**
+   * Report how a signup uses its credits, as RUNNING TOTALS, so Tenkyu releases the part the drip held back
+   * (Ginga plan only; any other plan throws `TenkyuError` with `code: "plan_required"`, status 403: stop reporting for
+   * that signup). Not on the signup path, so it never fails open and never retries: it throws on any failure, and
+   * because the totals are cumulative you just report again on your next batch. Safe to repeat. Add
+   * `GRANT * result.release` to what you granted, or reconcile on `released_total`. Once a day per signup is enough.
+   */
+  async activity(report: ActivityReport): Promise<ActivityResult> {
+    const out = (await this.#request("POST", "/v1/activity", report, true)) as Partial<ActivityResult> | undefined;
+    if (
+      typeof out !== "object" || out === null || !isFraction(out.release) || !isFraction(out.released_total) ||
+      !(out.verdict === "ok" || out.verdict === "watch" || out.verdict === "farmer")
+    ) {
+      throw refusedInBetween(200);
+    }
+    return out as ActivityResult;
+  }
+
   async usage(): Promise<Usage> {
     return (await this.#request("GET", "/v1/usage")) as Usage;
   }
 
-  async #request(method: "GET" | "POST", path: string, payload?: unknown): Promise<unknown> {
+  async #request(method: "GET" | "POST", path: string, payload?: unknown, planRequired = false): Promise<unknown> {
     // One deadline for the whole call: the first attempt, the Retry-After wait and the retry share it.
     const deadline = Date.now() + this.#timeoutMs;
     let reply = await this.#send(method, path, payload, this.#timeoutMs);
@@ -275,7 +347,7 @@ export class Tenkyu {
       if (!reply.isJson && reply.mediaType !== "" && reply.mediaType !== "text/plain") throw refusedInBetween(reply.status);
       return reply.body;
     }
-    const err = toError(reply);
+    const err = toError(reply, planRequired);
     // Only Tenkyu's own "bad key" answer is logged as a key problem. A gateway's 403 is not.
     if (isKeyRejected(err)) this.#logKeyRejected();
     throw err;
@@ -404,8 +476,13 @@ function parseDecision(body: unknown): Decision {
  * malformed one is dropped instead of reaching your logs as junk (and never breaks the decision).
  */
 function withShadowFields(d: Decision): Decision {
-  const { shadow, would_action, would_credit_fraction, ...rest } = d;
+  const { shadow, would_action, would_credit_fraction, drip, ...rest } = d;
   const out: Decision = { ...rest };
+  // The drip is kept only if well formed (`now` and `held` are numbers from 0 to 1), so a malformed one never reaches your grant.
+  if (
+    typeof drip === "object" && drip !== null && isFraction((drip as Drip).now) && isFraction((drip as Drip).held) &&
+    (drip as Drip).release === "on_activity"
+  ) out.drip = { now: (drip as Drip).now, held: (drip as Drip).held, release: "on_activity" };
   if (shadow === true) {
     out.shadow = true;
     if (would_action === "allow" || would_action === "review" || would_action === "block") out.would_action = would_action;
@@ -428,7 +505,17 @@ function isJsonContentType(value: string | null): boolean {
   return /^\s*application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i.test(value ?? "");
 }
 
-function toError(reply: Reply): TenkyuError {
+function isFraction(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+}
+
+function toError(reply: Reply, planRequired = false): TenkyuError {
+  // Off the signup path only (`activity()`): Tenkyu's 403 `plan_required` is real, not a gateway. Nothing is granted
+  // from it, so a forged one could at worst stop reporting for a signup.
+  if (planRequired && reply.status === 403 && reply.isJson) {
+    const e = (reply.body as { error?: { code?: unknown; message?: unknown } } | undefined)?.error;
+    if (e?.code === "plan_required") return new TenkyuError("plan_required", 403, "Usage reports are part of the Ginga plan");
+  }
   if (reply.status === 401 || reply.status === 403) {
     // Tenkyu answers a bad key with exactly 401, a JSON content-type and the body above, byte for byte (only
     // surrounding whitespace is ignored). Comparing the RAW text, not the parsed object: a gateway that echoes

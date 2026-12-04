@@ -1,4 +1,4 @@
-import { degradedDecision, TenkyuError } from "tenkyu";
+import { degradedDecision, grantFraction, TenkyuError } from "tenkyu";
 import type { Decision, SignupCheck } from "tenkyu";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -354,8 +354,11 @@ export function createSignupHandler(deps: SignupDeps): (request: NextRequest) =>
     // credit_fraction as usual; record what Tenkyu WOULD have done so you can judge it before it enforces.
     const shadowed = decision.shadow === true;
     if (shadowed) info("tenkyu shadow", { decision: decision.id, would_action: decision.would_action, would_credit_fraction: decision.would_credit_fraction });
-    const fraction = degraded ? Math.min(decision.credit_fraction, failOpenFraction) : decision.credit_fraction;
+    // Ginga: grantFraction() is `drip.now` (the rest is held until lib/drip.ts releases it), else credit_fraction. Shadow mode,
+    // a degraded decision and every other plan have no usable drip and get credit_fraction.
+    const fraction = degraded ? Math.min(decision.credit_fraction, failOpenFraction) : grantFraction(decision);
     const credits = blocked || failedClosed ? 0 : Math.round(deps.grant * clampFraction(fraction, 0));
+    const dripping = !degraded && !shadowed && !blocked && !failedClosed && decision.drip !== undefined && decision.id !== "";
     try {
       await deps.grantCredits({
         userId,
@@ -363,6 +366,12 @@ export function createSignupHandler(deps: SignupDeps): (request: NextRequest) =>
         tenkyuDecisionId: degraded || decision.id === "" ? null : decision.id,
         needsReview: decision.action === "review" || failedClosed,
         blocked,
+        ...(dripping
+          ? {
+              dripNow: decision.drip!.now,
+              ...(decision.earn_back !== undefined ? { earnBackRequires: decision.earn_back.requires } : {}),
+            }
+          : {}),
         // Recorded server-side for your UI to show after sign-in: never put it in the sign-up response.
         ...(credits === 0 && flagNotice ? { noticePending: true as const } : {}),
         ...(shadowed

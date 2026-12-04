@@ -16,6 +16,13 @@ export interface Decision {
   shadow?: boolean;
   would_action?: Action;
   would_credit_fraction?: number;
+  /**
+   * Ginga plan only (slow credit release): grant `drip.now` of the FULL grant now, the rest is held until
+   * /v1/activity releases it (see tenkyu-drip). Absent on every other plan, in shadow mode and on a degraded decision.
+   */
+  drip?: { now: number; held: number };
+  /** Review only. Kept (with `drip`) so the tenkyu-drip function knows which sign-ups to release after email verification. */
+  earn_back?: { requires: "email" | "phone_or_card" };
 }
 
 export interface SignUpResult {
@@ -36,6 +43,12 @@ export interface CreditRow {
   user_id: string;
   granted: number;
   decision_id: string | null;
+  /**
+   * Ginga drip only (needs sql/drip.sql): the share of the FULL grant given now. Written only when Tenkyu sent a `drip`,
+   * so a project without the drip columns is never affected. `earn_back_requires` is written with it on a review.
+   */
+  drip_now?: number;
+  earn_back_requires?: "email" | "phone_or_card";
   /**
    * Only when the account got 0 credits: your app shows the "we couldn't give free credits, contact support"
    * notice after sign-in. Never part of the sign-up response (see DEFAULT_NO_CREDITS_NOTICE). Needs the
@@ -363,11 +376,14 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
     // and store no decision id so outage grants can be found with `decision_id is null and granted > 0`.
     const degraded = decision.degraded === true;
     const fraction = degraded ? Math.min(decision.credit_fraction, failOpenFraction) : decision.credit_fraction;
-    const granted = grantAmount(config.grant, fraction);
+    // Ginga: grant `drip.now`, the rest is released later by tenkyu-drip. `drip` is already dropped for shadow and degraded decisions.
+    const drip = degraded ? undefined : decision.drip;
+    const granted = grantAmount(config.grant, drip ? Math.min(drip.now, fraction) : fraction);
     await insertCredits({
       user_id: userId,
       granted,
       decision_id: degraded ? null : decision.id || null,
+      ...(drip && decision.id ? { drip_now: drip.now, ...(decision.earn_back ? { earn_back_requires: decision.earn_back.requires } : {}) } : {}),
       // Recorded server-side for the app to show after sign-in: never put it in the sign-up response.
       ...(granted === 0 && flagNotice ? { notice_pending: true as const } : {}),
     });
@@ -599,6 +615,17 @@ async function checkWithTenkyu(deps: Deps, body: CheckBody, logThrottled: Thrott
           d.would_credit_fraction >= 0 && d.would_credit_fraction <= 1
         ) out.would_credit_fraction = d.would_credit_fraction;
         log.log("tenkyu shadow", { id: d.id, would_action: out.would_action, would_credit_fraction: out.would_credit_fraction });
+      } else if (d.degraded !== true) {
+        // Ginga only: keep a well-formed drip (and the earn-back proof a review asks for). In shadow mode and when degraded the grant stays credit_fraction.
+        const drip = d.drip as { now?: unknown; held?: unknown; release?: unknown } | null | undefined;
+        if (
+          drip && typeof drip === "object" && typeof drip.now === "number" && Number.isFinite(drip.now) && drip.now >= 0 && drip.now <= 1 &&
+          typeof drip.held === "number" && Number.isFinite(drip.held) && drip.held >= 0 && drip.held <= 1 && drip.release === "on_activity"
+        ) {
+          out.drip = { now: drip.now, held: drip.held };
+          const requires = (d.earn_back as { requires?: unknown } | null | undefined)?.requires;
+          if (requires === "email" || requires === "phone_or_card") out.earn_back = { requires };
+        }
       }
       return out;
     })();

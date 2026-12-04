@@ -26,7 +26,10 @@ export interface SupabaseAuthClient {
 /** Client built with the SERVICE-ROLE key. */
 export interface SupabaseAdminClient {
   from(table: "credits"): {
-    insert(row: { user_id: string; granted: number; decision_id: string | null; notice_pending?: true }): PromiseLike<{
+    insert(row: {
+      user_id: string; granted: number; decision_id: string | null; notice_pending?: true;
+      drip_now?: number; earn_back_requires?: "email" | "phone_or_card";
+    }): PromiseLike<{
       error: { message: string; code?: string } | null;
     }>;
   };
@@ -65,6 +68,10 @@ export function createSupabaseAdapter(clients: { auth: SupabaseAuthClient; admin
         decision_id: grant.tenkyuDecisionId,
         // Only when set, so an older table without the column keeps working for ordinary grants.
         ...(grant.noticePending === true ? { notice_pending: true as const } : {}),
+        // Ginga drip only (needs sql/drip.sql of the Supabase recipe): what the tenkyu-drip function reads to release the rest.
+        ...(grant.dripNow !== undefined
+          ? { drip_now: grant.dripNow, ...(grant.earnBackRequires !== undefined ? { earn_back_requires: grant.earnBackRequires } : {}) }
+          : {}),
       });
       // The primary key keeps the first grant: a repeat for the same user is expected, not an error.
       if (error && !isUniqueViolation(error)) {

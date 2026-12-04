@@ -15,6 +15,8 @@ The browser only gets `{ok: true}` (the same for a new account and for an existi
 | `browser/device-id.ts` | Random id in localStorage (works in old WebViews without `crypto.randomUUID`), plus a `signUp()` helper |
 | `browser/device-id_test.ts` | Deno tests for the browser snippet |
 | `sql/credits.sql` | `credits` table and RLS |
+| `sql/drip.sql` | Ginga only: the drip columns, the usage tables and the server-only functions behind them |
+| `supabase/functions/tenkyu-drip/` | Ginga only: `index.ts` (scheduled function), `drip.ts` (logic), `drip_test.ts` |
 
 ## Deploy (when you are ready)
 
@@ -29,7 +31,7 @@ The browser only gets `{ok: true}` (the same for a new account and for an existi
 5. Check the client IP (next section), then unset `DEBUG_IP_HEADERS`. After every deploy and key rotation, also look at the function logs for `Tenkyu API key rejected: check TENKYU_API_KEY` (see "Honest limits").
 6. Grant credits only from the `credits` table. Do not add a database default or trigger that grants credits on `auth.users` insert, or the bypass below stops being harmless.
 
-Tests: `deno test --allow-env supabase/functions/tenkyu-signup/ browser/device-id_test.ts` (all the handler suites, including the attack tests).
+Tests: `deno test --allow-env supabase/functions/tenkyu-signup/ supabase/functions/tenkyu-drip/ browser/device-id_test.ts` (all the handler suites, including the attack tests and the drip).
 
 ## Which IP to trust (UNVERIFIED)
 
@@ -55,7 +57,43 @@ Tenkyu holds a starter sign-up at 50% of the grant until something real vouches 
 
 ## Release the rest after email verification
 
-A `review` decision writes 25% of the grant, and many honest users land there because they share a network (a school, a carrier, a family). The `/v1/check` answer carries `earn_back.requires`: `"email"` when everything that fired is what a shared network produces, `"phone_or_card"` otherwise. Once your app has confirmed the user's email (Supabase sets `email_confirmed_at`), call `POST /v1/earn-back` from server-side code with the same `request_id` this function sent to `/v1/check`, `{"request_id": "...", "proof": "email_verified"}`. The answer `{"extra_credit_fraction": 0.75, "granted": true}` is what to add to the user's `credits` row (`round(GRANT * extra_credit_fraction)`). It is idempotent per sign-up, so top up once. `"phone_or_card"` decisions need `"proof": "phone_verified"` or `"card_verified"` plus `"links": {"phone": "+14155550100"}` from a phone your app verified (an email is refused for them). Never take the proof from the browser. See `hosted/API.md`, "POST /v1/earn-back".
+A `review` decision writes 25% of the grant, and many honest users land there because they share a network (a school, a carrier, a family). The `/v1/check` answer carries `earn_back.requires`: `"email"` when everything that fired is what a shared network produces, `"phone_or_card"` otherwise. Once your app has confirmed the user's email (Supabase sets `email_confirmed_at`), call `POST /v1/earn-back` from server-side code with the same `request_id` this function sent to `/v1/check`, `{"request_id": "...", "proof": "email_verified"}`. The answer `{"extra_credit_fraction": 0.75, "granted": true}` is what to add to the user's `credits` row (`round(GRANT * extra_credit_fraction)`). It is idempotent per sign-up, so top up once. `"phone_or_card"` decisions need `"proof": "phone_verified"` or `"card_verified"` plus `"links": {"phone": "+14155550100"}` from a phone your app verified (an email is refused for them). Never take the proof from the browser. See `hosted/API.md`, "POST /v1/earn-back". On the Ginga plan `tenkyu-drip` does this for you (next section).
+
+## Ginga: slow credit release (drip)
+
+**Ginga plan only** (a running trial counts). On every other plan Tenkyu sends no `drip`, `/v1/activity` answers 403 `plan_required`, and none of this applies: skip the section. On Ginga, `/v1/check` answers `drip: {now, held}`: give `GRANT * drip.now` at sign-up and the held rest follows real use. All fractions are shares of your FULL grant. About 10 minutes:
+
+1. **Database (1 min).** Run `sql/drip.sql` after `credits.sql`. It adds columns to `credits` and two server-only tables and functions; the browser can still read only `user_id`, `granted` and `notice_pending`, and cannot call the functions.
+2. **Grant now (1 min).** Redeploy `tenkyu-signup` (`handler.ts` now keeps the `drip`): the row gets `granted = round(GRANT * drip.now)`, the `decision_id`, `drip_now`, and `earn_back_requires` on a review. Nothing changes without `drip`: shadow mode, a degraded or outage grant and other plans write the same row as before. The browser never sees the drip.
+3. **Report use (3 min).** Wherever your product spends credits, from your server (service role, never the browser):
+   ```ts
+   // The prompt is hashed here with YOUR secret and never leaves you. Use one PROMPT_HMAC_KEY for all your accounts, or the hashes never match.
+   async function hmacHex(secret: string, text: string): Promise<string> {
+     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+     const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)));
+     return Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+   }
+   await admin.rpc("tenkyu_record_use", { p_user: userId, p_credits: 3, p_prompt_fp: await hmacHex(Deno.env.get("PROMPT_HMAC_KEY")!, prompt) });
+   ```
+   It keeps the running totals Tenkyu asks for (requests, distinct prompts, sessions, active minutes, credits spent) in `credits`. It does nothing for a user without a drip.
+4. **Release (3 min).** Copy `supabase/functions/tenkyu-drip/` into your project, then:
+   ```
+   supabase secrets set DRIP_TOKEN=$(openssl rand -hex 24) PROMPT_HMAC_KEY=$(openssl rand -hex 16)
+   supabase functions deploy tenkyu-drip --no-verify-jwt
+   ```
+   (`TENKYU_API_KEY` and `GRANT` are the secrets `tenkyu-signup` already uses; `--no-verify-jwt` because `DRIP_TOKEN` guards it.) Then call it every hour. With `pg_cron` and `pg_net` enabled (untested here; keep the token in Supabase Vault if you can):
+   ```sql
+   select cron.schedule('tenkyu-drip', '7 * * * *', $$
+     select net.http_post(url := 'https://<project-ref>.supabase.co/functions/v1/tenkyu-drip',
+       headers := jsonb_build_object('Authorization', 'Bearer <DRIP_TOKEN>', 'Content-Type', 'application/json'), body := '{}'::jsonb)
+   $$);
+   ```
+   Each run sends the running totals of every user with held credit (a user at most once a day) to `POST /v1/activity` and sets `credits.granted = round(GRANT * (drip_now + released_total + earn_back_extra))`, never lower. It reconciles on `released_total`, so a lost response is made up on the next run. The first report only starts the release clock, so its release is usually 0. Release is slow on purpose and follows real use: do not promise users a date.
+5. **Earn back (the same function).** For a `review` whose `earn_back.requires` is `"email"`, the same run calls `POST /v1/earn-back` with `proof: "email_verified"` and the sign-up's `request_id`, once Supabase has set `email_confirmed_at`, and grants `extra_credit_fraction` once (`granted: false` is final and marks it done). A `"phone_or_card"` requirement needs a phone or card your own server verified: call `/v1/earn-back` yourself with `links`, as in the section above.
+
+What the function does with errors: a timeout, network error, 5xx or an answer that is not Tenkyu's JSON skips the user until the next run (the totals are cumulative, nothing is lost); a 429 stops the run; Tenkyu's bad-key 401 logs `Tenkyu API key rejected: check TENKYU_API_KEY` and stops the run; a 403 `plan_required`, a 404 or "no held credits" stops reporting for that user (`activity_off`). Any other 403, a 401 with another body or an HTML page comes from something in front of Tenkyu: it is logged and skipped, never treated as "not Ginga".
+
+Honest limits: the SQL is tested against a real Postgres with a stub of Supabase's `auth` schema, and the logic with Deno fakes; none of it has run against a real Supabase project, `pg_cron` or a live Ginga account, so do one sign-up and one report with a `tk_test_` key of a Ginga (or trial) account first. A test key of a free account gets 403 `plan_required`. The release rules are Tenkyu's and are not published; read `verdict` and `reasons` in the answer, not thresholds.
 
 ## Order of operations, request id, duplicates
 

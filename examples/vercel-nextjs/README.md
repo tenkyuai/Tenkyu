@@ -8,6 +8,7 @@ Scores each sign-up with Tenkyu (allow, review, block) and grants free AI credit
 - `lib/guards.ts`: strict IP check, rate-limit key (IPv6 /64), token bucket, capped body read, request id.
 - `lib/tenkyu.ts`: server-only client, one per server instance.
 - `lib/app-auth.ts`: **placeholder** for your own `createUser`, `grantCredits` and verified-links lookup. Both throw in production on purpose.
+- `lib/drip.ts`, `lib/app-drip.ts`, `app/api/cron/tenkyu-drip/route.ts`: Ginga plan only, the slow credit release (see "Ginga: slow credit release (drip)").
 - `lib/supabase-auth.ts`: a tested Supabase Auth adapter for `createUser` and `grantCredits` (see "Using Supabase Auth"). Optional.
 - `test/`: Deno tests with a `next/server` shim, no network.
 
@@ -40,7 +41,7 @@ How it behaves, ported from the Supabase Edge Function recipe: `createUser` uses
 | `TENKYU_API_KEY` | required | `tk_live_...` or `tk_test_...` |
 | `SIGNUP_CREDITS` | 100 | Base grant for a clean signup |
 | `FAIL_OPEN_CREDIT_FRACTION` | 0.25 | Share of the grant when Tenkyu could not score the signup (timeout, network error, 5xx, 429, or a decision flagged `degraded`). 0 to 1 |
-| `TENKYU_TIMEOUT_MS` | 1500 | Per-check timeout. Raise to 4000 if the hosted API has cold starts |
+| `TENKYU_TIMEOUT_MS` | 1500 | Per-check timeout. Raise to 4000 if the hosted API has cold starts (see `hosted/README.md`, "Cold starts") |
 | `TENKYU_BASE_URL` | `https://api.tenkyu.dev` | Override only for self-hosting or tests (https; http only for localhost) |
 | `TENKYU_ALLOW_INLINE_SCORING` | unset | Set to `1` to run in production WITHOUT `defer` (see "Timing"). Otherwise `createSignupHandler` throws at startup when `NODE_ENV=production` and `defer` is missing |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | none | Only for `lib/supabase-auth.ts`. The service-role key is server only |
@@ -104,6 +105,23 @@ if (result.granted) {
 ```
 
 It is idempotent per sign-up (a second call returns the same answer, so do the top-up once, keyed on your own record), throws on failure (the user keeps the 25% and you can retry), and returns `granted: false` for a decision that is not a review, whose proof does not satisfy `requires`, or that you marked as a farmer since. For `phone_or_card` pass the verified value: `earnBack(requestId, "phone_verified", { phone })`. While your account is in shadow mode the answer is `granted: false` with `would_extra_credit_fraction`, because the full grant was already given. API details: `hosted/API.md`, "POST /v1/earn-back".
+
+## Ginga: slow credit release (drip)
+
+**Ginga plan only** (a running trial counts). On every other plan Tenkyu sends no `drip` and `/v1/activity` answers 403 `plan_required`: skip this section, nothing here changes your grant. On Ginga, `check()` answers `drip: {now, held}`: give `GRANT * drip.now` at sign-up, and the held rest follows real use. Fractions are shares of your FULL grant. About 10 minutes:
+
+1. **Grant now: already done.** `lib/signup.ts` grants `round(GRANT * grantFraction(decision))`, which is `drip.now` on Ginga and `credit_fraction` everywhere else (shadow mode and a degraded or outage grant included: nothing could ever release those). `grantCredits` gets `credits`, `tenkyuDecisionId` (keep it), `dripNow` and, on a review, `earnBackRequires`. Store them; the browser never sees them.
+2. **Record use.** Wherever your product spends credits, add to the user's running totals in your database: requests, distinct prompts, sessions, active minutes, credits spent. Hash a prompt with YOUR secret (`HMAC-SHA256`, hex) if you want the optional `prompt_fingerprints`; the text never goes to Tenkyu.
+3. **Release.** Implement `DripStore` in `lib/app-drip.ts` (five small functions; it throws in production until you do), add `CRON_SECRET` in Vercel and this `vercel.json`:
+   ```json
+   {"crons": [{"path": "/api/cron/tenkyu-drip", "schedule": "7 * * * *"}]}
+   ```
+   Each run (`lib/drip.ts`, `runDrip`) reports every due user's running totals with `tenkyu.activity(...)` (a user at most once a day), saves `released_total` and sets their credits to `round(GRANT * (dripNow + releasedTotal + earnBackExtra))`, never lower, so a lost response is made up on the next run. The first report only starts the release clock, so its release is usually 0; release is slow on purpose and follows real use, so do not promise users a date.
+4. **Earn back.** The same run calls `tenkyu.earnBack(requestId, "email_verified")` for review sign-ups with `earnBackRequires === "email"` whose email your app has confirmed, and grants `extra_credit_fraction` once (`granted: false` is final). A `"phone_or_card"` requirement needs a phone or card YOUR server verified: call `earnBack(requestId, "phone_verified", { phone })` yourself, as in the section above.
+
+Using Supabase Auth? `lib/supabase-auth.ts` already writes `drip_now` and `earn_back_requires` to `credits`; skip step 3 and use `../supabase-edge-function/sql/drip.sql` and its `tenkyu-drip` function instead (it keeps the totals in SQL).
+
+Errors in a run: a timeout, network error, 5xx, or an answer that is not Tenkyu's (a gateway's 403 or HTML page) skips the user until the next run; Tenkyu's bad-key 401 (already logged by the client) or a 429 ends the run; a 403 `plan_required`, a 404 or "no held credits" stops reporting for that user. A gateway's 403 is never read as "not Ginga". Tested with fakes only (`test/drip_test.ts`): not run against a real Vercel Cron, Next.js or a live Ginga account, so try one sign-up and one report with a `tk_test_` key of a Ginga (or trial) account first; a free account's test key gets 403 `plan_required`.
 
 ## Order of operations, request id, duplicates
 

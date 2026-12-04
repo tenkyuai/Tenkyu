@@ -25,6 +25,14 @@ export interface CreditGrant {
    * answer degraded). Keep it to report outcomes later; null marks outage grants you may want to top up.
    */
   tenkyuDecisionId: string | null;
+  /**
+   * Ginga plan only: the share of the FULL grant given now (`credits` is already `round(GRANT * dripNow)`). The held rest
+   * is released later by `lib/drip.ts`. Store it with `tenkyuDecisionId`: both are needed for the release. Absent on
+   * every other plan, in shadow mode and for a degraded grant (nothing could ever release it).
+   */
+  dripNow?: number;
+  /** Ginga review only: which proof releases the rest through /v1/earn-back (`lib/drip.ts` sends "email" ones). */
+  earnBackRequires?: "email" | "phone_or_card";
   /** Tenkyu said "review": consider a manual look or delayed credits. */
   needsReview: boolean;
   /**
