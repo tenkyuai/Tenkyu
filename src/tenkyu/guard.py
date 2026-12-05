@@ -162,6 +162,12 @@ EARN_EMAIL_PROOFS = frozenset({"email_verified"})
 EARN_STRONG_PROOFS = frozenset({"phone_verified", "card_verified"})
 EARN_REASONS = {"email": "shared-network signup: a verified email releases the rest of the credits",
                 "phone_or_card": "unusual signup: a verified phone or card releases the rest of the credits"}
+NET_TRUST_WINDOW = 30 * 86400.0  # how long an earned way back on a network counts towards its reputation
+NET_TRUST_MIN_PROOFS = 2  # earned way backs (distinct signups, a phone or card counts twice) before a network is a trusted shared network
+NET_TRUST_PER_PROOF = 8  # signups per hour per IP a trusted shared network lets through unchecked, per proof (plus 2, capped at CROWD_MAX_PER_HOUR)
+NET_TRUST_BASE = 6  # a network with no telltale in 24h lets this many human-looking signups an hour per IP through (own device each, plain emails)
+DEVICE_HOUSEHOLD_FREE = 2  # accounts one device can carry in a week, on one network and not seconds apart, before device_reuse fires (a household of 2)
+NET_TRUST_BAD_RATIO = 4  # telltales (real risk signals or blocks from the network in 24h) must stay under 1/4 of the proofs
 NETWORK_DAILY_CAP = 30  # full grants per /24 (IPv4) or /48 (IPv6) network in 24 hours; past it, ALLOW becomes REVIEW
 
 
@@ -365,6 +371,21 @@ class Guard:
         """Block decisions seen for this email or device in the last 30 days (see _blocked_count_tokens)."""
         return self._blocked_count_tokens(*self._blocked_subject(norm, dev), now, net_tok=net_tok)
 
+    def _net_trust(self, net_tok, now: float) -> int:
+        """Signups per hour from one IP that a TRUSTED SHARED NETWORK lets through without the IP-volume rules, 0 when this /24 is not
+        trusted. Trust is earned, never granted: it comes from outcomes on this network, namely signups whose way back was earned
+        (a verified email at a crowd review, or a phone or card), counted once per signup, and it is withdrawn while the network
+        keeps showing telltales (alias or card reuse, patterns, blocks: see `netbad`) in more than 1/NET_TRUST_BAD_RATIO of the proofs."""
+        if not net_tok:
+            return 0
+        st = self.store
+        proofs = len(st.values(f"netvouch:{net_tok}", NET_TRUST_WINDOW, now)) + len(st.values(f"netvouchs:{net_tok}", NET_TRUST_WINDOW, now))
+        bad = st.count(f"netbad:{net_tok}", 86400, now)
+        base = NET_TRUST_BASE if bad < 3 else 0  # no history needed for a few, but not once the network showed a telltale
+        if proofs < NET_TRUST_MIN_PROOFS or (bad >= 3 and bad * NET_TRUST_BAD_RATIO > proofs):
+            return base
+        return min(CROWD_MAX_PER_HOUR, max(base, 2 + NET_TRUST_PER_PROOF * proofs))
+
     def mark_blocked(self, email: Optional[str] = None, device_id: Optional[str] = None) -> None:
         """Tell Guard an email or device was blocked or confirmed as a farmer outside Guard (your own review): an
         earn_back for any earlier signup of it is then refused."""
@@ -395,12 +416,14 @@ class Guard:
             return 0.0
         blocked = self._blocked_count(info["norm"], info["dev"], self.clock(), info.get("net")) > info["blocked"]
         return self.redeem_earn_back(info["key"], decision.earn_back["requires"], decision.credit_fraction, proof,
-                                     links if links is not None else info["links"], blocked=blocked)[0]
+                                     links if links is not None else info["links"], blocked=blocked, net=info.get("net"))[0]
 
     def redeem_earn_back(self, key: str, requires: str, fraction: float, proof, links=None, blocked: bool = False,
-                         record: bool = True):
+                         record: bool = True, net: Optional[str] = None):
         """The rules of earn_back for a caller that keeps its own record of the decision (the hosted API): returns
-        (extra_credit_fraction, reason). `key` identifies the signup (one release per key); record=False only reports."""
+        (extra_credit_fraction, reason). `key` identifies the signup (one release per key); record=False only reports.
+        `net` is the signup's network token (_net_token): a release at a crowd review (`requires == "email"`) is then remembered as an
+        earned way back of that network, which is what makes it a trusted shared network (_net_trust)."""
         if requires not in EARN_REASONS:
             return 0.0, "this signup has nothing to earn back"
         if not isinstance(proof, str):  # unhashable or garbage proof: nothing is released
@@ -435,6 +458,10 @@ class Guard:
                     for k in keys:
                         st.add(f"earnlink:{k}", key, ts=now)
                         st.add(k, ts=now)  # the existing links mechanism: the next signup with it is link_reuse
+                    if net and requires == "email":  # an honest crowd's way back, earned: the network's reputation (strong proofs count twice)
+                        st.add(f"netvouch:{net}", key, ts=now)
+                        if strong:
+                            st.add(f"netvouchs:{net}", key, ts=now)
         return extra, "released"
 
     @staticmethod
@@ -510,10 +537,11 @@ class Guard:
             seen = st.values(f"devemail:{dev}", 7 * 86400, now)
             if norm:
                 seen = seen | {blind(norm)}
-            dsig = S.count_signal("device_reuse", len(seen), [(2, 0.5), (3, 0.65)], "accounts on this device")
             dev_nets = st.values(f"devnet:{dev}", 7 * 86400, now) | ({blind(net)} if net else set())
             # a lab computer passes from student to student; another account on the same device within 20 seconds is a script
             dev_single_net = len(dev_nets) <= 1 and st.count(f"devemail:{dev}", 20, now) == 0
+            free = DEVICE_HOUSEHOLD_FREE - 1 if dev_single_net else 0  # a household of 2 shares a device and never leaves its network
+            dsig = S.count_signal("device_reuse", len(seen), [(2 + free, 0.5), (3 + free, 0.65)], "accounts on this device")
             if len(seen) >= DEVICE_CROWD_MAX + 1 and len(dev_nets) >= 3:
                 # More accounts on one device in a week than a household makes, carried across 3+ networks: a farm
                 # hopping proxies, not a family or a shared kiosk (those stay on one network and stay soft).
@@ -549,6 +577,15 @@ class Guard:
         ip_day = st.count(f"ip:{ip}", 86400, now) if ip else 0
         clean = bool(ip) and self._clean_identity(signup, norm, sigs, dev_single_net, builtin_ids)
         shared_ip_review = False
+        trusted_pass = 0  # signups/hour this signup may count towards without the IP-volume rules (trusted shared network), else 0
+        if clean and net_tok and dev and ip_hour < CROWD_MAX_PER_HOUR and ip_day < CROWD_MAX_PER_DAY:
+            tol = self._net_trust(net_tok, now)
+            if tol and ip_hour + 1 <= tol:
+                # a human-looking crowd: every earlier signup of the hour had its own device (a farm reuses devices or sends none),
+                # this one does too, and nobody signs up three times in 10 seconds (a script)
+                ip_devs = st.values(f"ipdev:{ip}", 3600, now)
+                if blind(dev) not in ip_devs and len(ip_devs) * 5 >= ip_hour * 4 and st.count(f"ip:{ip}", 10, now) < 2:
+                    trusted_pass = tol
         if clean and ip_hour < CROWD_MAX_PER_HOUR and ip_day < CROWD_MAX_PER_DAY:
             # A school, office or carrier NAT puts many honest people behind one IP. When this signup is otherwise a
             # clean, distinct identity (a plain address at a big mailbox provider or a school, never seen before, its own device id
@@ -558,6 +595,8 @@ class Guard:
                 if s.name in ("ip_burst", "ip_velocity", "device_reuse") and id(s) in builtin_ids:
                     soft_ids.add(id(s))
                     crowd_ids.add(id(s))
+            if trusted_pass:
+                sigs = [s for s in sigs if not (s.name in ("ip_burst", "ip_velocity") and id(s) in builtin_ids)]
         elif (clean and ip_hour < CROWD_MAX_PER_HOUR * CROWD_REVIEW_FACTOR and ip_day < CROWD_MAX_PER_DAY * CROWD_REVIEW_FACTOR):
             # Too many for a classroom, too few to call a farm: still a clean, distinct identity behind a shared address (an
             # event, a campus, a carrier, or one griefer who filled the hour). Never a block by IP volume alone, but not a
@@ -581,7 +620,7 @@ class Guard:
             # bigger crowd (15 in 10 minutes) than with another risk signal present (5).
             corroborated = any(s.score > 0 for s in sigs if not _is_soft(s, soft_ids))
             nets = [S.count_signal("network_burst", st.count(f"net:{net}", 600, now) + 1,
-                                   [(5 if corroborated else NETWORK_BURST_ALONE, 0.4)], "signups from one network in 10 min")]
+                                   [(5 if corroborated else max(NETWORK_BURST_ALONE, trusted_pass), 0.4)], "signups from one network in 10 min")]
             if corroborated:
                 nets.append(S.count_signal("network_day", st.count(f"net:{net}", 86400, now) + 1,
                                            [(4, 0.15), (10, 0.4)], "signups from one network today"))
@@ -656,6 +695,10 @@ class Guard:
             weak_only = bool(own_firing) and all(s.name in self.unmarked_block_signals and id(s) in builtin_ids for s in own_firing)
             if action == BLOCK and not weak_only:  # remembered so an earn_back for an earlier signup of this email or device is refused
                 self._mark_block(norm, dev, net, now)
+            if net_tok and (action == BLOCK or any(s.score > 0 and not _is_soft(s, soft_ids) for s in sigs)):
+                st.add(f"netbad:{net_tok}", ts=now)  # a telltale from this network: it weighs against its reputation (_net_trust)
+            if ip and dev:
+                st.add(f"ipdev:{ip}", dev, ts=now)
             if net:
                 st.add(f"net:{net}", ts=now)
                 if action == ALLOW:  # a full grant (the pre-shadow action): what the daily cap counts

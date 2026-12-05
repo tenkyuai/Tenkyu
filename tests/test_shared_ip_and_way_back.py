@@ -81,8 +81,9 @@ def _sg(email, ip, dev, ua=UA, ts=0.0):
 
 
 def _owner_review(g):
-    # three honest signups on one shared address; the third is a crowd review with an email way back
-    for i, n in enumerate(("a.one", "b.two", "owner.person")):
+    # eight honest signups on one shared address (a quiet network passes the first six unchecked); the last is a crowd review
+    # with an email way back
+    for i, n in enumerate(("a.one", "b.two", "c.three", "d.four", "e.five", "f.six", "g.seven", "owner.person")):
         d = g.check(_sg(f"{n}@gmail.com", "198.51.100.5", f"s{i}", ts=i * 30))
     assert d.action == "review"
     return d
@@ -104,7 +105,7 @@ def test_a_block_from_another_network_and_device_does_not_refuse_the_owners_earn
 
 
 def test_a_block_from_the_same_network_or_device_still_refuses_it():
-    for ip, dev in (("198.51.100.99", "other"), ("203.0.113.9", "s2")):
+    for ip, dev in (("198.51.100.99", "other"), ("203.0.113.9", "s7")):
         g = Guard(clock=lambda: T0 + 200)
         d = _owner_review(g)
         _foreign_burst(g, "owner.person@gmail.com", ip=ip, dev=dev)

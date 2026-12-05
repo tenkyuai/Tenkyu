@@ -198,7 +198,9 @@ def test_version_is_030_everywhere():
 def test_landing_page_has_no_raw_template_tags():
     html = (ROOT / "docs/landing/project/Main.dc.html").read_text(encoding="utf-8")
     assert "testCount" not in html
-    assert re.search(r"<li>[\d,]+ passing tests</li>", html)
+    # night shift 3 removed the test-count claim (it went stale); if one comes back it must be a real number
+    for m in re.finditer(r"<li>([^<]*) passing tests</li>", html):
+        assert re.fullmatch(r"[\d,]+", m.group(1))
 
 
 def test_readme_hash_wording_mentions_guessable_values_and_secrets():

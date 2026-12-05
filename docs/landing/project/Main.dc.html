@@ -25,29 +25,30 @@ button{font:inherit}
 <header style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding-top:28px">
 <div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:600;font-size:26px;letter-spacing:-0.03em">tenkyu</div>
 <nav aria-label="Sections" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;font-size:15px;font-weight:500">
-<a href="#quickstart" style="text-decoration:none;padding:10px 0">Quickstart</a>
-<a href="#signals" style="text-decoration:none;padding:10px 0">Signals</a>
+<a href="#setup" style="text-decoration:none;padding:10px 0">Setup</a>
+<a href="#pricing" style="text-decoration:none;padding:10px 0">Pricing</a>
+<a href="#trust" style="text-decoration:none;padding:10px 0">Trust</a>
 <a href="#numbers" style="text-decoration:none;padding:10px 0">Numbers</a>
 <a href="#limits" style="text-decoration:none;padding:10px 0">Limits</a>
-<a href="https://github.com/tenkyuai/tenkyu" style="text-decoration:none;padding:10px 0">GitHub</a>
-<span style="font-size:13px;font-weight:600;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,0.6);border:1px solid rgba(255,255,255,0.9);color:#6b4559">Early Access v0.2, on PyPI</span>
+<a href="https://github.com/tenkyuai/Tenkyu" style="text-decoration:none;padding:10px 0">GitHub</a>
+<span style="font-size:13px;font-weight:600;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,0.6);border:1px solid rgba(255,255,255,0.9);color:#6b4559">Early Access</span>
 </nav>
 </header>
 
 <section aria-labelledby="hero-h" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:48px;align-items:center">
 <div style="display:flex;flex-direction:column;gap:24px">
 <h1 id="hero-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:600;font-size:clamp(34px,5.2vw,58px);line-height:1.08;letter-spacing:-0.03em;text-wrap:balance">How many of your free credits went to farmers?</h1>
-<p style="margin:0;max-width:52ch;font-size:19px;color:#4a2a3b;text-wrap:pretty">Run <span style="font-family:'DM Mono',ui-monospace,monospace;font-size:16px">python -m tenkyu audit signups.csv</span> on your own signup export and find out, offline, in one command. Then let the same small Python library score new signups as allow, review or block, with the reasons. No dependencies, no network calls.</p>
+<p style="margin:0;max-width:52ch;font-size:19px;color:#4a2a3b;text-wrap:pretty">Tenkyu scores every new signup as allow, review or block, with the reasons, so people who open account after account stop collecting your free credits. Honest people who look suspicious get a way back instead of a wall. Start in shadow mode: it watches and blocks nothing.</p>
+<p style="margin:0;max-width:52ch;font-size:16px;color:#4a2a3b;text-wrap:pretty">Want to look first? Run <span style="font-family:'DM Mono',ui-monospace,monospace;font-size:15px">python -m tenkyu audit signups.csv</span> on your own signup export, offline, in one command.</p>
 <div style="display:flex;flex-wrap:wrap;gap:12px">
-<a href="#quickstart" style="display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:#2b0f1e;color:#ffffff;font-weight:600;text-decoration:none;box-shadow:0 0 0 4px rgba(232,51,138,0.35)">Read the quickstart</a>
-<a href="https://github.com/tenkyuai/tenkyu" style="display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:rgba(255,255,255,0.6);border:1px solid rgba(255,255,255,0.95);color:#2b0f1e;font-weight:600;text-decoration:none">View on GitHub</a>
+<a href="https://api.tenkyu.dev/login" style="display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:#2b0f1e;color:#ffffff;font-weight:600;text-decoration:none;box-shadow:0 0 0 4px rgba(232,51,138,0.35)">Start free in shadow mode</a>
+<a href="#pricing" style="display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:rgba(255,255,255,0.6);border:1px solid rgba(255,255,255,0.95);color:#2b0f1e;font-weight:600;text-decoration:none">See pricing</a>
 </div>
 <ul style="margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px 20px;font-size:15px;color:#6b4559">
+<li>Open-source library, MIT license</li>
+<li>Hosted API stores only keyed hashes</li>
+<li>Library: no dependencies, no network calls</li>
 <li>Tested on Python 3.11 and 3.13</li>
-<li>No dependencies</li>
-<li>No network calls</li>
-<li>2,684 passing tests</li>
-<li>MIT license</li>
 </ul>
 </div>
 
@@ -98,11 +99,66 @@ button{font:inherit}
 </div>
 </section>
 
+<section id="way-back" aria-labelledby="way-h" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:40px;align-items:start;scroll-margin-top:24px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<h2 id="way-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">Honest people who look suspicious get a way back</h2>
+<p style="margin:0;color:#4a2a3b;text-wrap:pretty">A shared school network, a family phone, a new device: honest people trip weak signals too. Tenkyu does not leave them stuck behind a block. Your app asks for one extra step, and the person verifies with an email, or with a phone or card.</p>
+<p style="margin:0;color:#4a2a3b;text-wrap:pretty">The answer tells your app which step to ask for, and a neutral message to show the person, never an accusation. The simulated numbers for how many people get asked, and how many stay denied, are in <a href="#numbers">Numbers</a>.</p>
+</div>
+<ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:20px">
+<sc-for list="{{wayRows}}" as="w" hint-placeholder-count="4">
+<li style="display:flex;flex-direction:column;gap:4px;padding-left:16px;border-left:3px solid #e8338a">
+<div style="font-weight:600">{{w.title}}</div>
+<div style="font-size:16px;color:#4a2a3b;text-wrap:pretty">{{w.body}}</div>
+</li>
+</sc-for>
+</ul>
+</section>
+
+<section id="setup" aria-labelledby="setup-h" style="display:flex;flex-direction:column;gap:24px;scroll-margin-top:24px">
+<div style="display:flex;flex-direction:column;gap:12px;max-width:62ch">
+<h2 id="setup-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">Set up in 10 minutes, with nothing blocked</h2>
+<p style="margin:0;color:#4a2a3b;text-wrap:pretty">One API call at signup is the whole integration. Every new account starts in shadow mode, so you see what Tenkyu would have done before it is allowed to do anything.</p>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:24px;align-items:start">
+<div style="background:rgba(255,255,255,0.5);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,255,255,0.85);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 28px 48px -32px rgba(184,16,95,0.5);border-radius:28px;padding:8px">
+<div style="border-radius:20px;background:rgba(255,255,255,0.55);padding:12px 24px 20px;display:flex;flex-direction:column">
+<sc-for list="{{setupRows}}" as="st" hint-placeholder-count="4">
+<div style="display:flex;gap:16px;padding:16px 0;border-bottom:1px solid rgba(43,15,30,0.08)">
+<div style="flex:0 0 32px;height:32px;border-radius:50%;background:#2b0f1e;color:#ffffff;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center">{{st.n}}</div>
+<div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+<div style="font-weight:600">{{st.title}}</div>
+<div style="font-size:16px;color:#4a2a3b;text-wrap:pretty">{{st.body}}</div>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="background:rgba(255,255,255,0.35);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,255,255,0.8);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 28px 48px -32px rgba(184,16,95,0.5);border-radius:28px;padding:8px">
+<div style="border-radius:20px;background:#2b0f1e;overflow-x:auto">
+<pre style="margin:0;padding:24px;font-family:'DM Mono',ui-monospace,monospace;font-size:13px;line-height:1.7;color:#ffe9f3;white-space:pre;tab-size:4"># the one call, after the account exists
+curl https://api.tenkyu.dev/v1/check \
+  -H "Authorization: Bearer $TENKYU_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "maya@example.com",
+       "ip": "203.0.113.7",
+       "user_agent": "Mozilla/5.0 ...",
+       "request_id": "a-fresh-uuid"}'
+
+# shape of the answer in shadow mode (abridged)
+{"action": "allow", "shadow": true,
+ "would_action": "review",
+ "would_earn_back": {"requires": "email"}, ...}</pre>
+</div>
+</div>
+</div>
+</section>
+
 <section id="quickstart" aria-labelledby="qs-h" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:40px;align-items:start;scroll-margin-top:24px">
 <div style="display:flex;flex-direction:column;gap:16px">
-<h2 id="qs-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">Ten lines to your first decision</h2>
+<h2 id="qs-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">Or run the free library: ten lines to your first decision</h2>
 <p style="margin:0;color:#4a2a3b;text-wrap:pretty">Create one Guard for the life of your process and call check on every signup. The second call is the same person using a new alias, and it comes back as a block.</p>
-<p style="margin:0;color:#4a2a3b;text-wrap:pretty">Install it from PyPI with <span style="font-family:'DM Mono',ui-monospace,monospace;font-size:15px">pip install tenkyu</span>. Python 3.11 or newer, no dependencies.</p>
+<p style="margin:0;color:#4a2a3b;text-wrap:pretty">The open-source library runs inside your own app, with no key and no network calls. Install it from PyPI with <span style="font-family:'DM Mono',ui-monospace,monospace;font-size:15px">pip install tenkyu</span>. Python 3.11 or newer, no dependencies.</p>
 </div>
 <div style="background:rgba(255,255,255,0.35);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,255,255,0.8);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 28px 48px -32px rgba(184,16,95,0.5);border-radius:28px;padding:8px">
 <div style="border-radius:20px;background:#2b0f1e;overflow-x:auto">
@@ -152,51 +208,132 @@ if again.action != "allow":
 
 <section id="numbers" aria-labelledby="num-h" style="display:flex;flex-direction:column;gap:24px;scroll-margin-top:24px">
 <div style="display:flex;flex-direction:column;gap:12px;max-width:66ch">
-<h2 id="num-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">It works on lazy farming and misses determined farming</h2>
-<p style="margin:0;color:#2b0f1e;font-weight:500;text-wrap:pretty">These numbers come from a synthetic data set we generated ourselves. They compare Tenkyu with naive rules on behaviors we imagined. They are not a measurement of real-world accuracy.</p>
-<p style="margin:0;color:#4a2a3b;text-wrap:pretty">The set has 2,000 real users and 200 farmers who open 863 extra accounts across five strategies in one simulated week. Flagged means review or block. Reproduce it with <span style="font-family:'DM Mono',ui-monospace,monospace;font-size:15px">PYTHONPATH=src python benchmarks/farming_bench.py</span>.</p>
+<h2 id="num-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">In simulation, farmers keep about 7% of the free credit on Ginga</h2>
+<p style="margin:0;color:#2b0f1e;font-weight:500;text-wrap:pretty">These numbers are simulated. They come from a model run on synthetic data we generated ourselves, through the real hosted code, on 2026-12-05 (20 random seeds). They are not measurements of any real customer.</p>
+<p style="margin:0;color:#4a2a3b;text-wrap:pretty">The model uses typical farming. Determined, organized farmers can get more than this, and the real figure depends on your signups. Shadow mode on your own traffic is the way to get your numbers.</p>
 </div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:24px;align-items:start">
 <div style="background:rgba(255,255,255,0.5);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,255,255,0.85);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 28px 48px -32px rgba(184,16,95,0.5);border-radius:28px;padding:8px">
-<div style="border-radius:20px;background:rgba(255,255,255,0.55);overflow-x:auto">
-<div role="table" aria-label="Benchmark by method" style="min-width:460px;padding:8px 20px 16px">
-<div role="row" style="display:grid;grid-template-columns:1.6fr 0.8fr 0.8fr 0.6fr 1fr;gap:12px;padding:14px 0;font-size:14px;font-weight:600;color:#6b4559;border-bottom:1px solid rgba(43,15,30,0.14)">
-<div role="columnheader">Method</div><div role="columnheader">Precision</div><div role="columnheader">Recall</div><div role="columnheader">F1</div><div role="columnheader">Real users flagged</div>
-</div>
-<sc-for list="{{methodRows}}" as="m" hint-placeholder-count="3">
-<div role="row" style="display:grid;grid-template-columns:1.6fr 0.8fr 0.8fr 0.6fr 1fr;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid rgba(43,15,30,0.08);font-size:15px;font-variant-numeric:tabular-nums">
-<div role="cell" style="{{m.nameStyle}}">{{m.name}}</div><div role="cell">{{m.precision}}</div><div role="cell">{{m.recall}}</div><div role="cell" style="{{m.nameStyle}}">{{m.f1}}</div><div role="cell">{{m.fpr}}</div>
-</div>
-</sc-for>
-</div>
-</div>
-</div>
-
-<div style="background:rgba(255,255,255,0.5);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,255,255,0.85);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 28px 48px -32px rgba(184,16,95,0.5);border-radius:28px;padding:8px">
 <div style="border-radius:20px;background:rgba(255,255,255,0.55);padding:20px 24px 24px;display:flex;flex-direction:column;gap:16px">
-<div style="font-weight:600;font-size:15px">Share of extra accounts caught, by farming strategy</div>
-<div style="display:flex;gap:20px;font-size:14px;color:#4a2a3b;flex-wrap:wrap">
-<span style="display:inline-flex;align-items:center;gap:8px"><span style="width:14px;height:8px;border-radius:4px;background:#a58b98"></span>Exact email dedupe</span>
-<span style="display:inline-flex;align-items:center;gap:8px"><span style="width:14px;height:8px;border-radius:4px;background:#e8338a"></span>Tenkyu</span>
-</div>
-<sc-for list="{{strategyRows}}" as="g" hint-placeholder-count="5">
+<div style="font-weight:600;font-size:15px">Share of the free credit that farmers still get</div>
+<sc-for list="{{farmerRows}}" as="f" hint-placeholder-count="4">
 <div style="display:flex;flex-direction:column;gap:6px">
-<div style="font-size:15px;font-weight:500">{{g.name}}</div>
-<div style="display:flex;align-items:center;gap:12px"><div style="flex:1 1 auto;height:8px;border-radius:4px;background:rgba(43,15,30,0.08)"><div style="{{g.dedupeBar}}"></div></div><div style="flex:0 0 48px;font-size:14px;text-align:right;font-variant-numeric:tabular-nums">{{g.dedupe}}</div></div>
-<div style="display:flex;align-items:center;gap:12px"><div style="flex:1 1 auto;height:8px;border-radius:4px;background:rgba(43,15,30,0.08)"><div style="{{g.tenkyuBar}}"></div></div><div style="flex:0 0 48px;font-size:14px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums">{{g.tenkyu}}</div></div>
+<div style="font-size:15px;font-weight:500">{{f.name}}</div>
+<div style="display:flex;align-items:center;gap:12px"><div style="flex:1 1 auto;height:8px;border-radius:4px;background:rgba(43,15,30,0.08)"><div style="{{f.bar}}"></div></div><div style="flex:0 0 56px;font-size:14px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums">{{f.value}}</div></div>
 </div>
 </sc-for>
-<p style="margin:0;font-size:15px;color:#2b0f1e;text-wrap:pretty">Residential farmers use a fresh home IP, a fresh device and an unrelated Gmail address for every account. Tenkyu catches none of them.</p>
+<p style="margin:0;font-size:14px;color:#6b4559;text-wrap:pretty">With no protection farmers get all of it (100%). Simulated, synthetic data, 2026-12-05.</p>
+</div>
+</div>
+<div style="background:rgba(255,255,255,0.5);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,255,255,0.85);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 28px 48px -32px rgba(184,16,95,0.5);border-radius:28px;padding:8px">
+<div style="border-radius:20px;background:rgba(255,255,255,0.55);overflow-x:auto">
+<div role="table" aria-label="Honest signups by plan, simulated" style="padding:8px 20px 16px">
+<div role="row" style="display:grid;grid-template-columns:0.8fr 1fr 1fr 1fr;gap:8px;padding:14px 0;font-size:14px;font-weight:600;color:#6b4559;border-bottom:1px solid rgba(43,15,30,0.14)">
+<div role="columnheader">Plan</div><div role="columnheader">Blocked at first</div><div role="columnheader">Still denied</div><div role="columnheader">Asked to verify</div>
+</div>
+<sc-for list="{{honestRows}}" as="h" hint-placeholder-count="3">
+<div role="row" style="display:grid;grid-template-columns:0.8fr 1fr 1fr 1fr;gap:8px;align-items:center;padding:14px 0;border-bottom:1px solid rgba(43,15,30,0.08);font-size:15px;font-variant-numeric:tabular-nums">
+<div role="cell" style="font-weight:600">{{h.plan}}</div><div role="cell">{{h.blocked}}</div><div role="cell">{{h.denied}}</div><div role="cell">{{h.asked}}</div>
+</div>
+</sc-for>
+<p style="margin:12px 0 0;font-size:14px;color:#6b4559;text-wrap:pretty">Share of honest signups. Still denied is after every way back. Asked to verify means one extra step, with part of the credit meanwhile. Simulated, synthetic data, 2026-12-05.</p>
 </div>
 </div>
 </div>
-<p style="margin:0;max-width:66ch;color:#4a2a3b;text-wrap:pretty">None of the 2,000 real users were blocked. The 75 (3.7%) who were flagged all went to review, and every one shared a device id with other accounts, which in this data is a household computer. A shared device alone never reaches block, so a farmer who only reuses one device gets review and a quarter of the free credits. Shared office IPs triggered nothing.</p>
+</div>
+<p style="margin:0;max-width:66ch;color:#4a2a3b;text-wrap:pretty">Read the second table as the price of protection: in this simulation about 1 in 6 or 7 honest signups is asked for one extra step, and they keep part of the credit while they do it. Ginga ends with fewer honest people denied because it turns weak-signal blocks into a check with a way back. You can try your own numbers in the <a href="https://api.tenkyu.dev/calculator">savings calculator</a>.</p>
+</section>
+
+<section id="pricing" aria-labelledby="price-h" style="display:flex;flex-direction:column;gap:24px;scroll-margin-top:24px">
+<div style="display:flex;flex-direction:column;gap:12px;max-width:62ch">
+<h2 id="price-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">Start free, pay when it earns its keep</h2>
+<p style="margin:0;color:#4a2a3b;text-wrap:pretty">One check is one signup scored. Plans differ in checks and in how much credit gets back out of farmers' hands. The percentages come from the simulation in Numbers, on synthetic data.</p>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:20px;align-items:stretch">
+<div style="position:relative;display:flex;flex-direction:column;gap:16px;padding:24px;border-radius:24px;background:rgba(255,255,255,0.62);border:1px solid rgba(255,255,255,0.95);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95)">
+
+<div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:20px;letter-spacing:-0.02em">Free</div>
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:600;font-size:34px;letter-spacing:-0.03em;line-height:1.1">$0</div><div style="font-size:14px;color:#6b4559">no card, no end date</div></div>
+<div style="font-size:15px;font-weight:600">1,000 checks a month</div>
+<ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:15px;color:#4a2a3b">
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>All nine signals, with the reasons</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Dashboard and review queue</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Shadow mode first: watches, blocks nothing</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>A way back for honest people (email, or phone or card)</li>
+</ul>
+<div style="margin-top:auto;font-size:14px;color:#6b4559;text-wrap:pretty">Farmers keep about 46% of the free credit in simulation.</div>
+</div>
+<div style="position:relative;display:flex;flex-direction:column;gap:16px;padding:24px;border-radius:24px;background:rgba(255,255,255,0.62);border:1px solid rgba(255,255,255,0.95);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95)">
+
+<div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:20px;letter-spacing:-0.02em">Kyu</div>
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:600;font-size:34px;letter-spacing:-0.03em;line-height:1.1">$15<span style="font-family:'Instrument Sans',system-ui,sans-serif;font-size:15px;font-weight:500;letter-spacing:0"> / month</span></div><div style="font-size:14px;color:#6b4559">or $144 a year</div></div>
+<div style="font-size:15px;font-weight:600">25,000 checks a month</div>
+<ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:15px;color:#4a2a3b">
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Everything in Free</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>For apps that have outgrown 1,000 checks a month</li>
+</ul>
+<div style="margin-top:auto;font-size:14px;color:#6b4559;text-wrap:pretty">Farmers keep about 32% of the free credit in simulation.</div>
+</div>
+<div style="position:relative;display:flex;flex-direction:column;gap:16px;padding:24px;border-radius:24px;background:rgba(255,255,255,0.62);border:2px solid #e8338a;box-shadow:inset 0 1px 0 rgba(255,255,255,0.95)">
+<span style="position:absolute;top:-13px;left:24px;font-size:12px;font-weight:600;padding:3px 12px;border-radius:999px;background:#2b0f1e;color:#ffffff">Most protection</span>
+<div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:20px;letter-spacing:-0.02em">Ginga</div>
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:600;font-size:34px;letter-spacing:-0.03em;line-height:1.1">$199<span style="font-family:'Instrument Sans',system-ui,sans-serif;font-size:15px;font-weight:500;letter-spacing:0"> / month</span></div><div style="font-size:14px;color:#6b4559">or $1,990 a year</div></div>
+<div style="font-size:15px;font-weight:600">250,000 checks a month</div>
+<ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:15px;color:#4a2a3b">
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Everything in Kyu</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Drip credits: a first part at signup, the rest as the account is really used</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Real-time shared network: farms caught at one customer are flagged at the others</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Weak-signal blocks become a check with a way back</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Weekly tuning from your own labels</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Trial report and SLA draft (99.5% uptime target)</li>
+</ul>
+<div style="margin-top:auto;font-size:14px;color:#6b4559;text-wrap:pretty">Farmers keep about 7% of the free credit in simulation.</div>
+</div>
+<div style="position:relative;display:flex;flex-direction:column;gap:16px;padding:24px;border-radius:24px;background:rgba(255,255,255,0.62);border:1px solid rgba(255,255,255,0.95);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95)">
+
+<div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:20px;letter-spacing:-0.02em">Enterprise</div>
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font-family:'Unbounded',system-ui,sans-serif;font-weight:600;font-size:34px;letter-spacing:-0.03em;line-height:1.1">Custom</div><div style="font-size:14px;color:#6b4559">from about $500 a month, pilot first</div></div>
+<div style="font-size:15px;font-weight:600">Checks and overage agreed with you</div>
+<ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:15px;color:#4a2a3b">
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Everything in Ginga</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>A paid pilot first, then the plan sized to your traffic</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Security review and data-handling questions answered</li>
+<li style="padding-left:16px;position:relative;text-wrap:pretty"><span aria-hidden="true" style="position:absolute;left:0;top:0.62em;width:7px;height:7px;border-radius:50%;background:#e8338a"></span>Not sold from a price list: ask us</li>
+</ul>
+<div style="margin-top:auto;font-size:14px;color:#6b4559;text-wrap:pretty">Pricing is indicative until agreed in writing.</div>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px">
+<a href="https://api.tenkyu.dev/login" style="display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:#2b0f1e;color:#ffffff;font-weight:600;text-decoration:none;box-shadow:0 0 0 4px rgba(232,51,138,0.35)">Start free in shadow mode</a>
+<a href="mailto:or@tenkyu.dev?subject=Tenkyu%20Enterprise" style="display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:rgba(255,255,255,0.6);border:1px solid rgba(255,255,255,0.95);color:#2b0f1e;font-weight:600;text-decoration:none">Talk about Enterprise</a>
+</div>
+<ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:15px;color:#4a2a3b">
+<li>Early teams: ask about our launch-partner pricing.</li>
+<li>Need more checks in a month? Prepaid packs: 10,000 checks for $10, one time.</li>
+<li>Free checks renew every month and do not roll over. Packs never expire.</li>
+</ul>
+</section>
+
+<section id="trust" aria-labelledby="trust-h" style="display:flex;flex-direction:column;gap:24px;scroll-margin-top:24px">
+<div style="display:flex;flex-direction:column;gap:12px;max-width:62ch">
+<h2 id="trust-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">Read how it works before you trust it</h2>
+<p style="margin:0;color:#4a2a3b;text-wrap:pretty">We would rather you check than believe us. Everything here is a document or a page you can open, and each says where it is still a draft.</p>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:20px">
+<sc-for list="{{trustRows}}" as="t" hint-placeholder-count="5">
+<div style="flex:1 1 300px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:24px;border-radius:24px;background:rgba(255,255,255,0.62);border:1px solid rgba(255,255,255,0.95);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95)">
+<div style="font-weight:600;font-size:18px">{{t.title}}</div>
+<div style="font-size:16px;color:#4a2a3b;text-wrap:pretty">{{t.body}}</div>
+<a href="{{t.href}}" style="margin-top:auto;font-weight:600;min-height:44px;display:inline-flex;align-items:center">{{t.cta}}</a>
+</div>
+</sc-for>
+</div>
 </section>
 
 <section id="limits" aria-labelledby="lim-h" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:40px;align-items:start;scroll-margin-top:24px">
 <div style="display:flex;flex-direction:column;gap:16px">
 <h2 id="lim-h" style="margin:0;font-family:'Unbounded',system-ui,sans-serif;font-weight:500;font-size:clamp(24px,3.4vw,34px);line-height:1.15;letter-spacing:-0.02em;text-wrap:balance">Where it falls short</h2>
-<p style="margin:0;color:#4a2a3b;text-wrap:pretty">Tenkyu is Early Access (v0.2) and uses heuristics only. Read this list before you put it in front of real users.</p>
+<p style="margin:0;color:#4a2a3b;text-wrap:pretty">Tenkyu is Early Access and uses heuristics only. Read this list before you put it in front of real users.</p>
 </div>
 <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:20px">
 <sc-for list="{{limits}}" as="l" hint-placeholder-count="4">
@@ -240,14 +377,14 @@ if again.action != "allow":
 </section>
 
 <footer style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding-top:24px;border-top:1px solid rgba(43,15,30,0.14);font-size:15px;color:#4a2a3b">
-<div style="display:flex;align-items:baseline;gap:16px;flex-wrap:wrap"><span style="font-family:'Unbounded',system-ui,sans-serif;font-weight:600;font-size:20px;color:#2b0f1e;letter-spacing:-0.03em">tenkyu</span><span>MIT license. Early Access, v0.2.</span></div>
-<a href="https://github.com/tenkyuai/tenkyu" style="font-weight:600;min-height:44px;display:inline-flex;align-items:center">Source on GitHub</a>
+<div style="display:flex;align-items:baseline;gap:16px;flex-wrap:wrap"><span style="font-family:'Unbounded',system-ui,sans-serif;font-weight:600;font-size:20px;color:#2b0f1e;letter-spacing:-0.03em">tenkyu</span><span>Library under the MIT license. Early Access.</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:0 24px"><a href="https://api.tenkyu.dev/status" style="font-weight:600;min-height:44px;display:inline-flex;align-items:center">Status</a><a href="https://github.com/tenkyuai/Tenkyu" style="font-weight:600;min-height:44px;display:inline-flex;align-items:center">Source on GitHub</a></div>
 </footer>
 
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#e8338a","options":["#e8338a","#ff5fa2","#d6246e","#f06aa8"]},"$preview":{"width":1280,"height":4200}}'>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#e8338a","options":["#e8338a","#ff5fa2","#d6246e","#f06aa8"]},"$preview":{"width":1280,"height":9100}}'>
 class Component extends DCLogic {
   normalize(raw) {
     if (typeof raw !== 'string') return null;
@@ -308,8 +445,8 @@ class Component extends DCLogic {
       ['disposable_email', 'Mailinator-style throwaway domains and their subdomains', 0.80, null],
       ['pattern_emails', 'farmer1@, farmer2@ and farmer3@ from one IP', 0.75, null],
       ['ip_burst', '3 or more signups from one IP in 60 seconds', 0.90, null],
-      ['ip_velocity', '3 or more (0.50) or 6 or more (0.90) signups from one IP in an hour', 0.50, 0.90],
-      ['device_reuse', '2 accounts (0.50) or 3 or more (0.65) on one device id', 0.50, 0.65],
+      ['ip_velocity', 'Many signups from one IP in an hour (0.50 to 0.90); networks that earn trust through verified people get more room', 0.50, 0.90],
+      ['device_reuse', 'A third account (0.50) or more (0.65) on one device id; two are treated as a household', 0.50, 0.65],
       ['automation_agent', 'curl, python-requests, headless Chrome, Selenium and similar', 0.45, null],
       ['no_user_agent', 'Signup with no user agent', 0.25, null],
       ['invalid_email', 'Email missing or malformed', 0.50, null]
@@ -331,28 +468,44 @@ class Component extends DCLogic {
       };
     });
 
-    const strongName = 'font-weight:600;color:#2b0f1e';
-    const methodRows = [
-      { name: 'Exact email dedupe', precision: '0.81', recall: '0.01', f1: '0.03', fpr: '0.0%', nameStyle: '' },
-      { name: 'Email dedupe + disposable list', precision: '0.81', recall: '0.20', f1: '0.32', fpr: '0.0%', nameStyle: '' },
-      { name: 'Tenkyu (default)', precision: '0.84', recall: '0.81', f1: '0.82', fpr: '3.7%', nameStyle: strongName }
+    // Every number below is from hosted/web/sim_numbers.py (simulation dated 2026-12-05, synthetic data, seeds 101-120). Update there first.
+    const fill = (pct, color) => 'height:8px;border-radius:4px;width:' + pct + '%;background:' + color;
+    const farmer = [['No protection', 100, '#a58b98'], ['Free', 46.3, accent], ['Kyu', 32.9, accent], ['Ginga', 7.5, accent]];
+    const farmerRows = farmer.map((f) => ({ name: f[0], value: f[1] + '%', bar: fill(f[1], f[2]) }));
+    const honestRows = [
+      { plan: 'Free', blocked: '4.52%', denied: '1.88%', asked: '15.5%' },
+      { plan: 'Kyu', blocked: '4.52%', denied: '1.88%', asked: '15.5%' },
+      { plan: 'Ginga', blocked: '4.52%', denied: '1.52%', asked: '15.4%' }
     ];
 
-    const fill = (pct, color) => 'height:8px;border-radius:4px;width:' + pct + '%;background:' + color;
-    const strat = [['Alias Gmail', 3, 100], ['Bot burst', 0, 100], ['Disposable email', 0, 96], ['Lookalike emails', 3, 78], ['Residential', 0, 0]];
-    const strategyRows = strat.map((s) => ({
-      name: s[0],
-      dedupe: s[1] + '%',
-      tenkyu: s[2] + '%',
-      dedupeBar: fill(s[1], '#a58b98'),
-      tenkyuBar: fill(s[2], accent)
-    }));
+    const wayRows = [
+      { title: 'Free and Kyu: a block carries a way back', body: 'When a block rests only on weak signals (a reused phone, card or device, an alias, no user agent), your app can still ask for a verified email, or a verified phone or card, to release credit.' },
+      { title: 'Ginga: a check instead of a block', body: 'The same case becomes a review. The person gets a quarter of the grant at once, and the rest follows a verified email or a few days of real use.' },
+      { title: 'Strong signals stay blocked', body: 'A burst of signups from one IP, a throwaway email domain or an automated browser has no way back, except your own review.' },
+      { title: 'You decide what to show', body: 'Every answer comes with a plain explanation for your staff and a neutral message for the person. Neither names the signal that fired.' }
+    ];
+
+    const setupRows = [
+      { n: '1', title: 'Sign in and get a test key', body: 'Sign in with GitHub, then create a key in the dashboard. A test key shows the real decisions from the first call.' },
+      { n: '2', title: 'Add one call to your signup handler', body: 'Call /v1/check once per signup, after the account exists, with a 1.5 second timeout. If it fails, fall back to the free library. A slow API never breaks your signup.' },
+      { n: '3', title: 'Shadow mode first: it watches, blocks nothing', body: 'New accounts start in shadow mode for 7 days. Live keys always allow, and each answer says what Tenkyu would have done.' },
+      { n: '4', title: 'A trial report after 3 days', body: 'See what it would have held back, counted in your own credit value, before you switch enforcement on.' }
+    ];
+
+    const trustRows = [
+      { title: 'Status page', body: 'Live state of the API and its database, plus the history of past incidents. Open to everyone, no sign-in.', href: 'https://api.tenkyu.dev/status', cta: 'Open the status page' },
+      { title: 'Security summary', body: 'Written for your security reviewer: what data crosses each connection, where keys live, how they rotate. The service is early and has had no independent audit.', href: 'mailto:or@tenkyu.dev?subject=Security%20summary', cta: 'Ask for the summary' },
+      { title: 'SLA draft', body: 'A 99.5% monthly uptime target on Ginga, measured by an outside monitor, with service credits of 10%, 25% or 50% of the month. It is a draft and applies only where an order form says so.', href: 'mailto:or@tenkyu.dev?subject=SLA%20draft', cta: 'Ask for the draft' },
+      { title: 'Data handling', body: 'We store only keyed hashes (HMAC-SHA256, a secret per customer) of emails, IPs and device ids, never the raw values. The user agent is not stored. Decision records are deleted after 90 days, and one API call removes a person.', href: 'mailto:or@tenkyu.dev?subject=Data%20handling', cta: 'Ask for the details' },
+      { title: 'Open-source library', body: 'The same signals and rules run as an MIT-licensed Python library with no dependencies and no network calls. Read every line of what scores your signups.', href: 'https://github.com/tenkyuai/Tenkyu', cta: 'tenkyuai/Tenkyu on GitHub' }
+    ];
 
     const limits = [
       { title: 'A speed bump, not a wall', body: 'A determined attacker with real residential IPs and aged emails will get through. No heuristic library stops that.' },
-      { title: 'One machine at a time', body: 'The default store is in memory and per process. SQLiteStore survives restarts and is shared by processes on one machine. Several servers still each see only their own traffic.' },
-      { title: 'A small disposable-domain list', body: 'Tenkyu bundles a short starter list and does not bundle third-party lists. Load a fresher one yourself and check its license.' },
-      { title: 'Shared IPs look like bursts', body: 'Offices, schools and mobile carriers can trip the IP signals. Send borderline cases to review instead of block, and tune the thresholds.' }
+      { title: 'Simulated numbers, not customer results', body: 'Every figure on this page comes from a simulation on synthetic data. We have no customer results to show yet. Shadow mode on your own signups gives you yours.' },
+      { title: 'Honest people get asked too', body: 'In the simulation about 1 in 6 or 7 honest signups is asked for one extra step, and 1 to 2 in 100 stay denied. Offices, schools and mobile carriers can trip the IP signals, so send borderline cases to review.' },
+      { title: 'An early service', body: 'The hosted service is early (0.x), run by one person, and has had no independent security audit. The SLA is a draft.' },
+      { title: 'A small disposable-domain list', body: 'The library bundles a short starter list and does not bundle third-party lists. Load a fresher one yourself and check its license.' }
     ];
 
     const fitRows = [
@@ -363,13 +516,14 @@ class Component extends DCLogic {
     ];
 
     const roadmap = [
-      { status: 'Planned', text: 'A shared store (Redis or Postgres) so several servers see the same history.' },
-      { status: 'Built, launching soon', text: 'A hosted API and dashboard with a review queue. 1,000 free checks a month, then prepaid packs of 10,000 checks for $10. No subscription.' },
+      { status: 'Planned', text: 'Multi-region hosting. Until it exists, Enterprise has the same 99.5% uptime target as Ginga, not 99.9%.' },
+      { status: 'Not done', text: 'An independent security audit of the hosted service.' },
+      { status: 'Planned', text: 'A shared store (Redis or Postgres) for the free library, so several servers see the same history without the hosted API.' },
       { status: 'Idea', text: 'More signals from your own data, added through the same plug-in interface you can use today.' }
     ];
 
     return {
-      accent, email, normalized, note, presets, demoRows, signalRows, methodRows, strategyRows, limits, fitRows, roadmap,
+      accent, email, normalized, note, presets, demoRows, signalRows, farmerRows, honestRows, wayRows, setupRows, trustRows, limits, fitRows, roadmap,
       onEmail: (ev) => this.setState({ email: ev && ev.target ? ev.target.value : '' })
     };
   }

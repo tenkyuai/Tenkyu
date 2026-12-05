@@ -18,11 +18,11 @@ This replays a bundled synthetic export (939 signups with known farms, not real 
 ```text
 Using the bundled sample (synthetic signups with known farms, not real users).
 Audited 939 signups (replayed in time order, nothing left this machine)
-  allow        689
-  review        11
+  allow        691
+  review         9
   block        239
-Flagged for review or block: 26.6% (review is a softer check; some honest users land there)
-Free credits these decisions would have withheld: $741.75 at $3 per grant
+Flagged for review or block: 26.4% (review is a softer check; some honest users land there)
+Free credits these decisions would have withheld: $737.25 at $3 per grant
 ```
 
 The free credit is your own number: every dollar figure in this README uses an example $3 grant, and you give your own with `--grant` (or, on the hosted dashboard, in Settings, where new accounts start at $5.00 until you change it).
@@ -43,18 +43,18 @@ Export your signups to CSV (an email column and a time column; IP, device id and
 $ python -m tenkyu audit --sample --grant 3
 Using the bundled sample (synthetic signups with known farms, not real users).
 Audited 939 signups (replayed in time order, nothing left this machine)
-  allow        689
-  review        11
+  allow        691
+  review         9
   block        239
-Flagged for review or block: 26.6% (review is a softer check; some honest users land there)
-Free credits these decisions would have withheld: $741.75 at $3 per grant
+Flagged for review or block: 26.4% (review is a softer check; some honest users land there)
+Free credits these decisions would have withheld: $737.25 at $3 per grant
 Main reason per flagged signup:
       110  this email (or an alias of it) already signed up
        51  N similar-looking emails from this IP
        14  N signups from this IP in Ns
        14  N signups from this IP in Nh
-        5  N accounts on this device
         4  automation-style user agent (python-requests)
+        4  disposable email domain (tempmailo.com)
 ```
 
 Then run it on your own export: `python -m tenkyu audit signups.csv --grant 3 --out flagged.csv`. The screen shows counts only; `flagged.csv` holds the flagged rows of your export with Tenkyu's action and reason. Common column names are matched (`created_at`, `timestamp`, `signup_ip`, `visitor_id`, `primary_email_address` and more), unused columns are listed, and `--link card=card_fingerprint` joins accounts on any column you have.
@@ -434,7 +434,7 @@ Flags are not the whole story. What matters is how many free grants farmers walk
 
 | Setting | Free grants farmers' extra accounts got | ...of which residential | Honest users' average grant | Honest users with the full grant |
 |---|---|---|---|---|
-| Tenkyu (default) | 20% | 100% | 97% | 96% |
+| Tenkyu (default) | 21% | 100% | 97% | 96% |
 | Guard.for_ai_apps() | 10% | 49% | 49% | 0% |
 | Guard.for_ai_apps() + card link | 0% | 0% | 97% | 96% |
 
@@ -502,7 +502,7 @@ We first measured it on a **synthetic** data set that we generated ourselves: 2,
 |---|---|---|---|---|
 | exact email dedupe | 0.81 | 0.01 | 0.03 | 0.0% |
 | email dedupe + disposable list | 0.81 | 0.20 | 0.32 | 0.0% |
-| Tenkyu (default) | 0.84 | 0.81 | 0.82 | 3.7% |
+| Tenkyu (default) | 0.84 | 0.80 | 0.82 | 3.7% |
 
 Share of extra accounts caught, by farming strategy:
 
@@ -510,7 +510,7 @@ Share of extra accounts caught, by farming strategy:
 |---|---|---|
 | alias gmail | 3% | 100% |
 | bot burst | 0% | 100% |
-| disposable | 0% | 96% |
+| disposable | 0% | 93% |
 | lookalike | 3% | 78% |
 | residential | 0% | 0% |
 

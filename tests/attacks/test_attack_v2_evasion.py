@@ -37,8 +37,10 @@ def test_crowd_rule_caps_credit_for_one_ip_flood_of_clean_looking_gmail():
                            user_agent=UA, ts=T0 + i * 36))
         total += d.credit_fraction
     # Design (Phase 9): up to 60 clean identities an hour per IP get partial credit so a school is never blocked;
-    # past that the IP rules are hard again. Worst case one IP: 2 full + 60 x 0.25 = about 17 grants an hour, 50 a day.
-    assert total <= 17, f"one IP got {total:.1f} grants in an hour"
+    # past that the IP rules are hard again. Phase 4 (night shift 3): a network with no telltale lets the first
+    # NET_TRUST_BASE human-looking signups (own device each) through unchecked, so the worst case for one IP an hour is
+    # 6 full + 56 x 0.25 = about 20 grants an hour (the per-/24 daily cap of 30 full grants still holds).
+    assert total <= 20, f"one IP got {total:.1f} grants in an hour"
 
 
 # --- 2. yahoo.* wildcard in the well-known list ------------------------------------------------------------------

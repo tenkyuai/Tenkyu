@@ -1,15 +1,15 @@
 {
   "events": 3063,
   "extra_accounts": 863,
-  "f1": 0.822,
+  "f1": 0.817,
   "farm_operators": 200,
   "legit_users": 2000,
   "methods": {
     "Tenkyu (default)": {
-      "f1": 0.822,
+      "f1": 0.817,
       "legit_false_positive_rate": 0.037,
-      "precision": 0.839,
-      "recall": 0.806
+      "precision": 0.837,
+      "recall": 0.798
     },
     "email dedupe + disposable list": {
       "f1": 0.317,
@@ -28,7 +28,7 @@
     "Tenkyu (default)": {
       "alias_gmail": 1.0,
       "bot_burst": 1.0,
-      "disposable": 0.964,
+      "disposable": 0.932,
       "lookalike": 0.777,
       "residential": 0.0
     },

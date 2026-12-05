@@ -2,6 +2,11 @@
 
 All notable changes to Tenkyu. Versions follow semantic versioning once 1.0 is out; until then anything may change between 0.x releases.
 
+## Unreleased
+
+- Trusted shared networks (library, `Guard`): a /24 with no telltale in 24 hours lets the first 6 human-looking signups an hour per IP through unchecked (own device each, plain address, no script pace), and every earned way back at a crowd review (`Guard.earn_back`, `redeem_earn_back(..., net=...)`) raises that for 30 days (2 + 8 per proof, at most 60). Telltales (alias or card reuse, patterns, blocks) withdraw it. The shared-IP review tier, the 30 full grants a day per /24 and "network volume never blocks alone" are unchanged. Two accounts on one device that stays on one network no longer fire `device_reuse` (a household of 2).
+- Synthetic benchmark (`benchmarks/farming_bench.py`): farmers' extra accounts receive 21% of the grants (was 20%), disposable-domain recall 93% (was 96%), honest users flagged unchanged at 3.7%.
+
 ## 0.3.0 (2026-11-28)
 
 Night 2 (2026-11-27). Detection v2, a way to measure shadow mode, and the hosted service's first-week path. All benchmark figures are on synthetic data.

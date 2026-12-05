@@ -37,8 +37,8 @@ def test_family_on_a_busy_network_is_reviewed_not_blocked():
     second = g.check(su("kid@outlook.com", "192.0.2.101", "family", ts=T0 + 30600))
     third = g.check(su("mum@outlook.com", "192.0.2.102", "family", ts=T0 + 31200))
     assert first.action == ALLOW
-    assert second.action == REVIEW and "network_day" not in names(second)
-    assert third.action == REVIEW and third.credit_fraction == 0.25
+    assert second.action == ALLOW  # a household of two shares a device (DEVICE_HOUSEHOLD_FREE) and never leaves its network
+    assert third.action == REVIEW and third.credit_fraction == 0.25 and "network_day" not in names(third)
     assert names(third) == {"device_reuse"}
 
 
@@ -56,6 +56,7 @@ def test_device_reuse_plus_network_burst_alone_is_at_most_review():
 def test_device_reuse_with_another_real_signal_can_still_block():
     g = make()
     g.check(su("a@mailinator.com", "192.0.2.1", "farm"))
+    g.check(su("c@mailinator.com", "192.0.2.3", "farm", ts=T0 + 30))
     d = g.check(su("b@mailinator.com", "192.0.2.2", "farm", ts=T0 + 60))
     assert {"device_reuse", "disposable_email"} <= names(d) and d.action == BLOCK
 
@@ -83,7 +84,7 @@ def test_farm_on_one_network_with_reused_devices_is_still_caught():
     g = make()
     ds = [g.check(su(f"farmer{i}x{i * 11}@outlook.com", f"198.51.100.{i + 1}", f"dev{i % 3}", ts=T0 + i * 30)) for i in range(20)]
     assert ds[0].action == ALLOW
-    assert all(d.action != ALLOW for d in ds[3:])
+    assert all(d.action != ALLOW for d in ds[6:])  # the third account on a device (two are a household)
 
 
 def test_farm_on_one_network_with_aliases_is_blocked_and_burst_counts_with_alias_signal():

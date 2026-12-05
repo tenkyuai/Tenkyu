@@ -62,7 +62,7 @@ def test_ip_burst_blocked():
 
 def test_ip_velocity_slow_farm_reviewed_then_blocked():
     g = make()
-    acts = [g.check(su(email=f"p{chr(97 + i) * 4}@acme.io", ip="10.0.0.2", dev=f"d{i}", ts=T0 + i * 600)).action for i in range(6)]
+    acts = [g.check(su(email=f"p{chr(97 + i) * 4}@acme.io", ip="10.0.0.2", dev=f"d{i}", ts=T0 + i * 600)).action for i in range(10)]  # past the 6 an hour a quiet network lets through
     assert acts[0] == ALLOW and acts[-1] in (REVIEW, BLOCK) and acts.index(ALLOW) == 0
 
 

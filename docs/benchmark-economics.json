@@ -3,11 +3,11 @@
     "farmer_grants_by_strategy_pct": {
       "alias_gmail": 0.0,
       "bot_burst": 5.2,
-      "disposable": 2.6,
+      "disposable": 3.4,
       "lookalike": 11.2,
       "residential": 49.2
     },
-    "farmer_grants_pct": 10.3,
+    "farmer_grants_pct": 10.5,
     "honest_avg_grant_pct": 48.7,
     "honest_full_grant_pct": 0.0
   },
@@ -27,11 +27,11 @@
     "farmer_grants_by_strategy_pct": {
       "alias_gmail": 0.0,
       "bot_burst": 5.2,
-      "disposable": 4.4,
+      "disposable": 6.8,
       "lookalike": 22.3,
       "residential": 100.0
     },
-    "farmer_grants_pct": 20.1,
+    "farmer_grants_pct": 20.7,
     "honest_avg_grant_pct": 97.2,
     "honest_full_grant_pct": 96.2
   }

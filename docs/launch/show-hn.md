@@ -4,7 +4,7 @@ Notes for Or (not part of the post):
 - TODO(Or): post only after the next release is on PyPI. The numbers below are for the night-2 rules (the 0.3.0 changelog entry; `pyproject.toml` still says 0.2.2 and has not been bumped). `pip install tenkyu` gives 0.2.1 until you release. Check the PyPI page yourself first.
 - TODO(Or): the hosted API, the dashboard and the in-browser audit page are built but NOT deployed, and the JS client (`clients/js`) is NOT published to npm. The Supabase and Vercel recipes need both, and have not run on a real project. The post says so. Do not edit those lines out.
 - Where each number comes from:
-  - 250 of 939 flagged, $741.75 at $3: output of `python -m tenkyu audit --sample --grant 3` (checked on night 2).
+  - 248 of 939 flagged, $737.25 at $3: output of `python -m tenkyu audit --sample --grant 3` (checked on night 2).
   - Blind v2 numbers: `benchmarks/FROZEN-v2.md`, same table in README "Blind v2 test" and `docs/heldout-benchmark.md`. Seeds 101-120, run once, after the rules were frozen.
   - 34%, 32%, 46.5% (proxies, shared VPN, disposable) and 99.1% (Unicode tricks): the same file. 0.5% for a patient farmer: `docs/heldout-benchmark.md` (the night-1 set, now a tuning set).
   - Prices: `hosted/BILLING.md` (`CREDIT_PACKS` default `10000:10`, `FREE_CHECKS` 1,000 a month). Defaults, not a promise. `docs/pricing.md` matches them.
@@ -25,7 +25,7 @@ Run this on your signup export and see what farmers took:
     pip install tenkyu
     python -m tenkyu audit signups.csv --grant 3 --out flagged.csv
 
-It replays your CSV offline, in time order. Nothing leaves your machine. `python -m tenkyu audit --sample` runs it on bundled synthetic signups: 250 of 939 flagged, $741.75 of free credit withheld at $3 a grant.
+It replays your CSV offline, in time order. Nothing leaves your machine. `python -m tenkyu audit --sample` runs it on bundled synthetic signups: 248 of 939 flagged, $737.25 of free credit withheld at $3 a grant.
 
 It is a Python library (MIT, no dependencies, no network calls, fixed rules, no ML). It scores each signup allow, review or block, says how much free credit to release, and gives a reason for every decision. It covers email alias families, look-alike and disguised emails, disposable domains, IP bursts, shared devices, and shared cards or phones. Shadow mode scores everyone and refuses nobody, so you can check it on your users first.
 
