@@ -62,7 +62,7 @@ export interface CreditGrant {
  * Return the links YOUR app verified server-side for this email, for Tenkyu's `links` field.
  * Only a phone that passed your own OTP check, or a card fingerprint from your payment provider,
  * belongs here. NEVER read it from the request body: the browser could claim any phone.
- * Verified phone or card links are what lift an honest user above Tenkyu's 50% starter hold.
+ * On the opt-in `ai` preset, verified phone or card links are what give an honest user more than Tenkyu's 50% starter hold.
  * Placeholder: returns nothing. Replace it when you have a verified phone.
  */
 export async function getVerifiedLinks(input: { email: string }): Promise<{ phone?: string } | undefined> {

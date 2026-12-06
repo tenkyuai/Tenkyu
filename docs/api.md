@@ -1,9 +1,23 @@
 # Tenkyu hosted API, v1 contract
 
-Base URL: `https://api.tenkyu.dev` (planned). JSON in and out. UTF-8. Max body 16 KB.
+Base URL: `https://api.tenkyu.dev` (not live yet). JSON in and out. UTF-8. Max body 16 KB. To use another deployment (a local or self-hosted service, staging), send the same requests to its base URL: the JS client reads `TENKYU_BASE_URL` (or its `baseUrl` option). A key only works on the service that issued it.
 
 Auth: `Authorization: Bearer <key>`. Keys look like `tk_live_<43 chars>` or `tk_test_<43 chars>`
 (32 random bytes, base64url). Only the SHA-256 of a key is stored. A key is shown once, at creation.
+
+## What allow, review and block give
+
+Fractions are shares of your FULL grant `GRANT`; the grant to give now is `GRANT * credit_fraction`. Your **preset** sets it, and **every new customer starts on `default`** (`ai` is opt-in, for apps that verify a phone or card when someone signs up; see "Guard preset"). A customer created before 2026-12-06 keeps the preset it has: check Settings.
+
+| Action | Preset `default` (new customers) | Preset `ai` (opt-in) |
+| --- | --- | --- |
+| `allow` | `credit_fraction` **1.0**: the full grant. Nothing is held | **0.5**, unless the check carried a verified `links.phone` or `links.card` (then **1.0**). The held half is **never given back later**: no `earn_back`, nothing to release |
+| `review` | **0.25** now; the rest comes back when your app verifies what `earn_back.requires` names (a verified email, or a phone or card) and calls `POST /v1/earn-back`. One release, once | Same 0.25 and the same way back |
+| `block` | **0.0**. Free and Kyu: a block made only of weak signals (a shared phone, card or device) carries an `earn_back` the person can use to get the credit. Ginga: such a block is answered as a `review` | Same |
+
+Also on `ai`: when 25 unverified signups were released credits within an hour, the next unverified ones get 0.0 until they verify a phone or card.
+
+**When held credit comes back.** `default`, `allow`: nothing is held. `review` (and a Free or Kyu block with an `earn_back`): when you verify the proof and call `POST /v1/earn-back`; it is not automatic, Tenkyu never calls you. `ai`, `allow` without a verified phone or card at signup: never. **Ginga only:** a drip holds part of every `allow` and `review` and releases it as real use is reported to `POST /v1/activity`; the starter hold of `ai` is not part of it. Shadow mode (a live key, the first 7 days): you are told `allow` / 1.0 and nothing is held; the real decision is in `would_action`. A webhook check with `"context": "server_webhook"` gets the same table.
 
 ## POST /v1/check
 Request:
@@ -11,7 +25,11 @@ Request:
 {"email": "maya@gmail.com", "ip": "203.0.113.7", "device_id": "fp_abc", "user_agent": "Mozilla/5.0 ...",
  "ts": 1764190000, "links": {"phone": "+14155550100", "card": "card_fingerprint"}, "request_id": "optional-idempotency-key"}
 ```
-All fields optional except that at least one of email, ip, device_id must be present. `ts` defaults to server time;
+All fields optional except that at least one of email, ip, device_id must be present.
+`context` (optional): `"browser"` (the default: your own route saw the visitor, send their `ip` and `user_agent`) or `"server_webhook"`.
+Send `"server_webhook"` from an auth provider's webhook (Clerk `user.created`, a Supabase auth or database webhook): it has no visitor user
+agent or IP by design, so a missing user agent (`no_user_agent`) and the IP signals do not count against the signup; every other signal
+still applies. An `ip` or `user_agent` sent with it is ignored; with it at least one of `email` or `device_id` must be present. Any other value is a 400. `ts` defaults to server time;
 a `ts` more than 300 s from server time is ignored (server time is used and the reasons say `client timestamp
 ignored`); a `ts` that is not a finite number is a 400. Strings must not contain NUL or lone surrogates (400).
 `request_id` makes the call idempotent for 24 h (same answer, charged once). Reusing a `request_id` with a different
@@ -147,8 +165,7 @@ that fails for any other reason (a bug or bad data) answers 500 and is logged wi
 failures answer `degraded`.
 
 ## Guard preset
-Each customer has a preset that sets the engine's credit rules. **The default is `ai`, and it halves honest grants unless your app verifies a phone or a card.** Concretely, with `ai` every signup that arrives without a verified `phone` or `card` link gets at most half the credit grant (`credit_fraction` 0.5), even a perfectly honest one, and when 25 unverified signups were released credits within an hour the next ones get 0 until they verify. If your app does not check a phone or a card (a plain email signup), you have nothing to send in `links`, so every honest user gets 50%: **use preset `default` instead.** `default` is a plain `Guard()` with neither rule: a clean signup gets `credit_fraction` 1, and review and block decisions still apply. Use `ai` only when you verify a phone (an OTP you ran) or a card fingerprint and send it as `links.phone` or `links.card`; that is what lifts an honest user to a full grant. Set it with `python -m hosted.api.admin create-customer --name X --preset default|ai` or
-`set-preset --customer ID default|ai`.
+Each customer has a preset that sets the engine's credit rules. **The default is `default`** (a plain `Guard()`): a clean signup gets `credit_fraction` 1, and `review` and `block` decisions still apply. The other preset, `ai`, is opt-in and adds a **starter hold**: every signup that arrives without a verified `phone` or `card` link gets at most half the credit grant (`credit_fraction` 0.5), even a perfectly honest one, **and the held half is not given back later**, and when 25 unverified signups were released credits within an hour the next ones get 0 until they verify. Use `ai` only when you verify a phone (an OTP you ran) or a card fingerprint at signup and send it as `links.phone` or `links.card` in the same check. If your app only checks an email (a plain email signup, or an auth webhook), `ai` halves every honest user for good: stay on `default`. Customers created before the default changed (2026-12-06) keep the preset they have. Set it in Settings, or ask the operator (`set-preset --customer ID default|ai`).
 
 ## Privacy
 Raw emails, IPs, device ids, phones and cards are never stored. Per-customer state uses keys

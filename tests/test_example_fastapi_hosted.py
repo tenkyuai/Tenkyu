@@ -1,0 +1,102 @@
+"""examples/fastapi-hosted/app.py against a stand-in for the hosted API (no network)."""
+import importlib.util
+import json
+import logging
+import pathlib
+import re
+
+import pytest
+
+APP = pathlib.Path(__file__).resolve().parent.parent / "examples" / "fastapi-hosted" / "app.py"
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
+
+
+def test_example_compiles():
+    compile(APP.read_text(), str(APP), "exec")
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    testclient = pytest.importorskip("fastapi.testclient")  # needs httpx
+    httpx = pytest.importorskip("httpx")
+    monkeypatch.setenv("TENKYU_KEY", "tk_test_" + "x" * 43)
+    monkeypatch.setenv("TENKYU_URL", "https://tenkyu.test")
+    monkeypatch.setenv("LOCAL_GUARD_DB", str(tmp_path / "local.db"))
+    monkeypatch.setenv("GRANT", "500")
+    spec = importlib.util.spec_from_file_location("hosted_example_app", APP)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    seen = []
+
+    def serve(handler):
+        def wrapped(request):
+            seen.append(request)
+            return handler(request)
+        mod.http = httpx.Client(base_url=mod.BASE_URL, headers={"Authorization": "Bearer " + "tk_test_" + "x" * 43},
+                                transport=httpx.MockTransport(wrapped), timeout=httpx.Timeout(1.5))
+    return testclient.TestClient(mod.app), mod, serve, seen, httpx
+
+
+def signup(c, email="maya@gmail.com"):
+    return c.post("/signup", json={"email": email, "device_id": "dev-1"}, headers={"user-agent": UA, "x-forwarded-for": "203.0.113.7"})
+
+
+def test_hosted_allow_grants_credit_fraction_and_sends_the_visitor_signals(env):
+    c, mod, serve, seen, httpx = env
+    serve(lambda r: httpx.Response(200, json={"id": "dec_1", "action": "allow", "credit_fraction": 1.0}))
+    r = signup(c).json()
+    assert r == {"ok": True, "credits": 500, "action": "allow", "source": "hosted"}
+    req = seen[0]
+    assert str(req.url) == "https://tenkyu.test/v1/check" and req.headers["authorization"].startswith("Bearer tk_test_")
+    body = json.loads(req.content)
+    assert body["email"] == "maya@gmail.com" and body["user_agent"] == UA and body["device_id"] == "dev-1"
+    assert re.fullmatch(r"[0-9a-f-]{36}", body["request_id"]) and "context" not in body
+
+
+def test_review_and_block_follow_credit_fraction(env):
+    c, mod, serve, seen, httpx = env
+    serve(lambda r: httpx.Response(200, json={"id": "dec_2", "action": "review", "credit_fraction": 0.25}))
+    assert signup(c).json()["credits"] == 125
+    serve(lambda r: httpx.Response(200, json={"id": "dec_3", "action": "block", "credit_fraction": 0.0}))
+    assert signup(c, "x@gmail.com").json()["credits"] == 0
+
+
+@pytest.mark.parametrize("answer", ["timeout", 500, 503, 429, "degraded"])
+def test_every_outage_falls_back_to_the_local_guard(env, answer):
+    c, mod, serve, seen, httpx = env
+
+    def handler(r):
+        if answer == "timeout":
+            raise httpx.ReadTimeout("slow")
+        if answer == "degraded":
+            return httpx.Response(200, json={"id": "dec_x", "action": "allow", "credit_fraction": 1.0, "degraded": True})
+        return httpx.Response(answer, json={"error": {"code": "x", "message": "x"}})
+    serve(handler)
+    r = signup(c).json()
+    assert r["source"] == "local" and r["ok"] is True and r["credits"] == 500  # the local Guard allows a clean browser signup
+
+
+def test_a_bad_key_is_logged_loudly_and_falls_back(env, caplog):
+    c, mod, serve, seen, httpx = env
+    serve(lambda r: httpx.Response(401, json={"error": {"code": "unauthorized", "message": "missing or invalid API key"}}))
+    with caplog.at_level(logging.ERROR, logger="signup"):
+        assert signup(c).json()["source"] == "local"
+    assert any("check TENKYU_KEY" in m for m in caplog.messages)
+
+
+def test_a_fresh_request_id_per_signup(env):
+    c, mod, serve, seen, httpx = env
+    serve(lambda r: httpx.Response(200, json={"id": "dec_1", "action": "allow", "credit_fraction": 1.0}))
+    signup(c, "a@gmail.com")
+    signup(c, "b@gmail.com")
+    assert json.loads(seen[0].content)["request_id"] != json.loads(seen[1].content)["request_id"]
+
+
+def test_a_webhook_check_carries_the_context_and_a_stable_request_id(env):
+    c, mod, serve, seen, httpx = env
+    serve(lambda r: httpx.Response(200, json={"id": "dec_1", "action": "allow", "credit_fraction": 1.0}))
+    d = mod.hosted_check({"email": "maya@gmail.com", "context": "server_webhook", "links": None}, request_id="clerk_user_1")
+    assert d["action"] == "allow"
+    body = json.loads(seen[0].content)
+    assert body == {"email": "maya@gmail.com", "context": "server_webhook", "links": None, "request_id": "clerk_user_1"}

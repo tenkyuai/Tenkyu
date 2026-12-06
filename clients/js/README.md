@@ -1,10 +1,23 @@
 # tenkyu
 
-> TODO(Or): checked 2026-11-27: `npm view tenkyu` says the name was published before and unpublished on 2026-10-16 (by you or someone else), and `@tenkyuai/tenkyu` is free. An unpublished name can normally be claimed again after 24 hours, so try `npm publish` with `tenkyu` first; if npm refuses, rename to `@tenkyuai/tenkyu` in `package.json` (`publishConfig.access` is already `public`) and change the import below.
+JS/TS client for the Tenkyu hosted API. Node 18 or newer.
 
-Install: `npm install tenkyu` (Node 18 or newer). The hosted API is launching soon; see [pricing](https://github.com/tenkyuai/tenkyu/blob/main/docs/pricing.md).
+## Install
 
-JS/TS client for the Tenkyu hosted API. Zero dependencies, uses global `fetch` (Node 18+, edge runtimes). Server-side only: never ship your API key to a browser.
+Not on npm yet, so `npm install tenkyu` does not work today (until the npm release, install from the source tree). The exact steps, tested from a fresh copy of this folder:
+
+```bash
+git clone https://github.com/tenkyuai/tenkyu && cd tenkyu/clients/js
+npm install        # fetches TypeScript, once (the build needs it)
+npm pack           # builds dist/ and writes tenkyu-0.1.0.tgz in this folder
+cd /path/to/your/app && npm install /path/to/tenkyu/clients/js/tenkyu-0.1.0.tgz
+```
+
+Commit the `.tgz` into your repo (or keep it next to it) so your CI and your host install the same file. Depending on the folder instead (`"tenkyu": "file:../tenkyu/clients/js"`, as `examples/nextjs-route` does) also works once you ran `npm install && npm run build` there. After the npm release the install is `npm install tenkyu`.
+
+Point it at a host: `new Tenkyu({ apiKey, baseUrl })`, or set `TENKYU_BASE_URL` (the client reads it when `baseUrl` is absent; the option wins). Without either it uses `https://api.tenkyu.dev`.
+
+Zero dependencies, uses global `fetch` (Node 18+, edge runtimes). Server-side only: never ship your API key to a browser.
 
 ```ts
 import { Tenkyu } from "tenkyu";
@@ -17,6 +30,12 @@ await tenkyu.outcome(d.id, "farmer"); // later, once you know
 await tenkyu.earnBack(requestId, "email_verified"); // review decisions: release the rest after your app verified the email
 ```
 
+From an auth provider's webhook (Clerk `user.created`, a Supabase auth webhook) there is no visitor user agent or IP, so say so, or the missing user agent counts against every signup:
+
+```ts
+const d = await tenkyu.check({ email, request_id: `clerk_${userId}`, context: "server_webhook" }); // ip and user_agent are ignored with this context
+```
+
 While your account is in shadow mode (7 days from when the account was created, not from when you integrated; extend it in Settings), the decision has `shadow: true` with `would_action` and `would_credit_fraction` (what Tenkyu would have done); `action` is `allow` and `credit_fraction` is 1, so the code above works unchanged: grant by `credit_fraction` and log the would-be values to see what enforcement will do.
 
 ```ts
@@ -25,7 +44,7 @@ if (d.shadow) console.log("tenkyu shadow", d.id, d.would_action, d.would_credit_
 
 `shadow`, `would_action` and `would_credit_fraction` are optional on the `Decision` type. The client keeps each only if it has the right type (`shadow` is `true`, `would_action` is `allow|review|block`, `would_credit_fraction` is a number from 0 to 1), so a malformed one never reaches your code. Once shadow mode ends they are absent and `action` and `credit_fraction` are the real ones.
 
-Options: `apiKey`, `baseUrl` (default `https://api.tenkyu.dev`; must be `https`, plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`, otherwise the constructor throws: the bearer key must not travel in clear text), `timeoutMs` (1500, one overall deadline per call), `failOpen` (true), `failOpenCreditFraction` (0.25), `logger` (default `console`; only receives the key-rejected message below).
+Options: `apiKey`, `baseUrl` (default: the `TENKYU_BASE_URL` environment variable when set, else `https://api.tenkyu.dev`; must be `https`, plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`, otherwise the constructor throws: the bearer key must not travel in clear text), `timeoutMs` (1500, one overall deadline per call), `failOpen` (true), `failOpenCreditFraction` (0.25), `logger` (default `console`; only receives the key-rejected message below).
 
 Behaviour:
 - Network error, timeout, 5xx or a second 429 with `failOpen` on: `check()` resolves `{action: "allow", credit_fraction: 0.25, degraded: true, reasons: ["tenkyu unreachable"]}`, so signup never breaks.
@@ -37,7 +56,7 @@ Behaviour:
 - A 200 with `degraded: true` (the server answered from an empty in-memory engine, not a real score) has its `credit_fraction` capped at `failOpenCreditFraction`, like a local fallback.
 - `outcome()`, `activity()` and `usage()` throw on failure; they never fail open. A 401 or 403 there is a mistake to fix, not to retry.
 
-### Ginga: slow credit release (drip)
+### Ginga only: slow credit release (drip)
 
 On the Ginga plan (a running trial counts) a decision carries `drip: {now, held}`: give `GRANT * drip.now` at signup and the rest follows real use. Any other plan has no `drip`, `activity()` throws `code: "plan_required"` (403), and `grantFraction(d)` just returns `credit_fraction`, so this code is safe on every plan. Fractions are shares of your FULL grant.
 

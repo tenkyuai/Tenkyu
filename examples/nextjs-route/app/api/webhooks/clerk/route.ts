@@ -1,27 +1,38 @@
 import { Webhook } from "svix";
 import { grantFraction, TenkyuError } from "tenkyu";
-import { tenkyu, GRANT } from "../../../../lib-tenkyu";
+import { tenkyu, GRANT, saveCredits } from "../../../../lib-tenkyu";
 
-// Sketch: Clerk "user.created" webhook, verified with Svix before anything else.
+// Clerk "user.created" webhook, verified with Svix before anything else.
 export async function POST(req: Request) {
   const raw = await req.text(); // Svix signs the exact raw body
-  let event: { type: string; data: { id: string; email_addresses?: { email_address: string }[] } };
+  let event: {
+    type: string;
+    data: { id: string; primary_email_address_id?: string; email_addresses?: { id?: string; email_address: string }[] };
+  };
   try {
-    event = new Webhook(process.env.CLERK_WEBHOOK_SECRET!).verify(raw, {
+    // verify() throws on a bad or stale signature. svix 1.x also returns the parsed event; svix 2.x returns nothing, so
+    // parse the verified body yourself (this works with both).
+    new Webhook(process.env.CLERK_WEBHOOK_SECRET!).verify(raw, {
       "svix-id": req.headers.get("svix-id") ?? "",
       "svix-timestamp": req.headers.get("svix-timestamp") ?? "",
       "svix-signature": req.headers.get("svix-signature") ?? "",
-    }) as typeof event;
+    });
+    event = JSON.parse(raw);
   } catch {
     return new Response("invalid signature", { status: 401 });
   }
   if (event.type !== "user.created") return new Response("ignored");
 
+  const emails = event.data.email_addresses ?? [];
+  const email = (emails.find((e) => e.id === event.data.primary_email_address_id) ?? emails[0])?.email_address;
+
   let decision;
   try {
     decision = await tenkyu.check({
-      email: event.data.email_addresses?.[0]?.email_address,
+      email,
       request_id: `clerk_${event.data.id}`, // idempotent across webhook retries
+      // A webhook has no visitor user agent or IP, by design: say so, or Tenkyu counts the missing user agent against the signup.
+      context: "server_webhook",
     });
   } catch (err) {
     // Outages never get here: the client fails open (reduced grant). What does: a 403, a 401 that is not Tenkyu's own
@@ -32,8 +43,9 @@ export async function POST(req: Request) {
   }
   // Ginga plan: grantFraction() is `drip.now` (the rest is held until the drip release below), else credit_fraction.
   const credits = Math.round(GRANT * grantFraction(decision));
-  // ... store `credits` for event.data.id (e.g. in Clerk publicMetadata or your DB), and, to release held credit later (Ginga only):
-  //     decisionId: decision.degraded ? null : decision.id, dripNow: decision.drip && !decision.shadow && !decision.degraded ? decision.drip.now : null,
+  // Store it in YOUR database (not in Clerk's public metadata). Ginga only, to release held credit later, also keep:
+  //     dripNow: decision.drip && !decision.shadow && !decision.degraded ? decision.drip.now : null,
   //     earnBackRequires: decision.earn_back?.requires ...
+  await saveCredits(event.data.id, credits, decision.degraded ? null : decision.id);
   return Response.json({ ok: true, credits });
 }

@@ -43,6 +43,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
     "test": "tsc -p tsconfig.json && node --test test/*.test.mjs",
+    "prepack": "npm run build",
     "prepublishOnly": "npm run build && npm test"
   },
   "devDependencies": {

@@ -4,8 +4,9 @@ Clerk signs webhooks with Svix and Supabase Auth hooks follow the Standard Webho
 scheme: HMAC-SHA256 over "<id>.<timestamp>.<body>" with a base64 secret prefixed "whsec_". Stdlib only.
 
 Webhooks fire after the account exists, so use the decision to grant or hold free credits (credit_fraction),
-not to refuse the signup. Neither payload carries the visitor's IP; pass it in `links` or score at your own
-signup endpoint if you need IP signals."""
+not to refuse the signup. Neither payload carries the visitor's IP or user agent, so the Signups built here have
+context="server_webhook": a missing user agent or IP is expected on this path and is not scored. Score at your own signup
+endpoint if you need IP signals."""
 from __future__ import annotations
 
 import base64
@@ -14,7 +15,7 @@ import hmac
 import time
 from typing import Mapping, Optional
 
-from .guard import Signup
+from .guard import SERVER_WEBHOOK, Signup
 from .http import header
 
 TOLERANCE_S = 300
@@ -60,6 +61,19 @@ def verify_webhook(secret: str, headers: Mapping, body: bytes, now: Optional[flo
     raise WebhookError("webhook signature does not match")
 
 
+def sign_webhook(secret: str, body, msg_id: str = "msg_test_1", now: Optional[float] = None, standard: bool = False) -> dict:
+    """Headers that make `verify_webhook(secret, headers, body)` pass: for TESTING your own webhook route locally (curl, a unit
+    test). `secret` is the `whsec_...` string you gave your route. Clerk (Svix) uses svix-* headers (the default); Supabase
+    Auth hooks use the Standard Webhooks names (`standard=True`: webhook-id, webhook-timestamp, webhook-signature). Send the
+    SAME bytes as the request body: the signature covers them exactly. Real deliveries come signed by the provider."""
+    if isinstance(body, str):
+        body = body.encode("utf-8")
+    ts = int(time.time() if now is None else now)
+    sig = base64.b64encode(hmac.new(_secret_bytes(secret), f"{msg_id}.{ts}.".encode() + body, hashlib.sha256).digest()).decode()
+    prefix = "webhook" if standard else "svix"
+    return {f"{prefix}-id": msg_id, f"{prefix}-timestamp": str(ts), f"{prefix}-signature": f"v1,{sig}"}
+
+
 def signup_from_clerk(event: Mapping) -> Optional[Signup]:
     """A Signup from Clerk's `user.created` event, or None for any other event type."""
     if not isinstance(event, Mapping) or event.get("type") != "user.created":
@@ -77,7 +91,7 @@ def signup_from_clerk(event: Mapping) -> Optional[Signup]:
         if acct.get("provider") and acct.get("provider_user_id"):
             name = "".join(c for c in str(acct["provider"]).lower().replace("oauth_", "") if c.isalnum())[:20] or "oauth"
             links.setdefault("o" + name if name[0].isdigit() else name, str(acct["provider_user_id"]))
-    return Signup(email=email, ts=created / 1000.0 if isinstance(created, (int, float)) else None, links=links or None)
+    return Signup(email=email, ts=created / 1000.0 if isinstance(created, (int, float)) else None, links=links or None, context=SERVER_WEBHOOK)
 
 
 def signup_from_supabase(payload: Mapping) -> Optional[Signup]:
@@ -89,4 +103,4 @@ def signup_from_supabase(payload: Mapping) -> Optional[Signup]:
     links = {}
     if rec.get("phone") and rec.get("phone_confirmed_at"):
         links["phone"] = rec["phone"]
-    return Signup(email=rec.get("email"), ts=parse_ts(rec.get("created_at")), links=links or None)
+    return Signup(email=rec.get("email"), ts=parse_ts(rec.get("created_at")), links=links or None, context=SERVER_WEBHOOK)

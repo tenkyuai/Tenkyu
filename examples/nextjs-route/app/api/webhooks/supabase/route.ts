@@ -16,7 +16,9 @@ export async function POST(req: Request) {
   const { type, record } = (await req.json()) as { type: string; record: { id: string; email?: string } };
   if (type !== "INSERT") return new Response("ignored");
 
-  const decision = await tenkyu.check({ email: record.email, request_id: `supabase_${record.id}` });
+  // context "server_webhook": a database webhook has no visitor user agent or IP, by design; without it Tenkyu counts the
+  // missing user agent against every signup.
+  const decision = await tenkyu.check({ email: record.email, request_id: `supabase_${record.id}`, context: "server_webhook" });
   const credits = Math.round(GRANT * decision.credit_fraction);
   // ... update the row with `credits` and decision.id using the Supabase service-role client ...
   return Response.json({ ok: true, credits });

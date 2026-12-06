@@ -1,6 +1,30 @@
 # Supabase Edge Function: sign-up through Tenkyu
 
-Supabase database webhooks fire after the user exists and carry no IP, user agent or device, so Tenkyu only sees the email. This recipe puts a small Edge Function in front of sign-up. The browser posts `{email, password, device_id}` to it. The function validates the input locally (email shape, password length: 8 characters to 72 UTF-8 bytes, bcrypt's limit), **creates the account first**, and only for a newly created account reads the IP and user agent from the request, asks Tenkyu `POST /v1/check`, and writes a `credits` row of `round(GRANT * credit_fraction)` (allow 1, review 0.25, block 0; at most 0.25 when Tenkyu could not score the sign-up; a 0-credit row when Tenkyu rejected our request or something in front of it refused the call).
+## 5-minute quickstart
+
+You need a Supabase project with the [Supabase CLI](https://supabase.com/docs/guides/cli) logged in and linked, and a Tenkyu **test key** (`tk_test_...`: the dashboard's **Keys** page, or ask whoever runs your Tenkyu account). A test key shows real decisions and is never charged.
+
+```bash
+# 1. copy the function and the table (from this folder)
+cp -r supabase/functions/tenkyu-signup  <your-project>/supabase/functions/
+psql "$SUPABASE_DB_URL" -f sql/credits.sql                 # or paste sql/credits.sql into the SQL editor
+# 2. secrets (server side only). GRANT is your free credits per signup
+supabase secrets set TENKYU_API_KEY=tk_test_... ALLOWED_ORIGIN=https://localhost:3000 GRANT=300
+#    optional: TENKYU_URL=https://api.tenkyu.dev (default; https, or http for localhost only) to use another Tenkyu host
+# 3. deploy
+supabase functions deploy tenkyu-signup
+# 4. first sign-up (a fresh email each time)
+curl -s "https://<project-ref>.supabase.co/functions/v1/tenkyu-signup" -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+  -H "apikey: $SUPABASE_ANON_KEY" -H "content-type: application/json" \
+  -d '{"email":"first.try@gmail.com","password":"correct horse battery","device_id":"dev-1"}'
+# -> {"ok":true}.  Look at the new row:  select granted, decision_id from public.credits order by created_at desc limit 1;
+```
+
+`granted` is `round(GRANT * credit_fraction)`. On a new customer's preset `default` an honest `allow` gives all `300`; on the opt-in `ai` preset it gives `150` ([what each action gives](../../docs/api.md#what-allow-review-and-block-give)). In your app, call `signUp()` from `browser/device-id.ts` instead of `supabase.auth.signUp`. The rest of this page is detail: skip it until the first sign-up works. Parts marked **Ginga only** apply to the Ginga plan; Free and Kyu skip them.
+
+**A Supabase auth or database webhook instead of this function?** A webhook has no IP, user agent or device. Send `"context": "server_webhook"` in the `POST /v1/check` body (the Next.js route [`examples/nextjs-route/app/api/webhooks/supabase/route.ts`](../nextjs-route/app/api/webhooks/supabase/route.ts) does), or the missing user agent counts against every sign-up. To test such a route locally without Supabase: a database webhook is not signed, it carries the header `x-webhook-secret` you configured (`curl -X POST <route> -H "x-webhook-secret: $SUPABASE_WEBHOOK_SECRET" -d '{"type":"INSERT","record":{"id":"u1","email":"new.try@gmail.com"}}'`); a Supabase Auth hook is signed with the Standard Webhooks scheme, and `from tenkyu.webhooks import sign_webhook; sign_webhook("whsec_...", body, standard=True)` makes the three `webhook-*` headers (Python, no dependencies; tested against `verify_webhook`).
+
+Supabase database webhooks fire after the user exists and carry no IP, user agent or device, so Tenkyu only sees the email (and needs `context: "server_webhook"` to know why; see the quickstart). This recipe puts a small Edge Function in front of sign-up. The browser posts `{email, password, device_id}` to it. The function validates the input locally (email shape, password length: 8 characters to 72 UTF-8 bytes, bcrypt's limit), **creates the account first**, and only for a newly created account reads the IP and user agent from the request, asks Tenkyu `POST /v1/check`, and writes a `credits` row of `round(GRANT * credit_fraction)` (allow 1 on the default preset, 0.5 on the opt-in `ai` preset without a verified phone or card; review 0.25, block 0; at most 0.25 when Tenkyu could not score the sign-up; a 0-credit row when Tenkyu rejected our request or something in front of it refused the call).
 
 The browser only gets `{ok: true}` (the same for a new account and for an existing email), or a validation error (`invalid_request`, `weak_password`, `signup_failed`, `rate_limited`). Tenkyu's reasons, score and decision are never sent back, so a farmer cannot learn the rules by probing.
 
@@ -53,13 +77,13 @@ Cost of this choice: Supabase's own `/auth/v1/signup` stays open, and a farmer c
 
 ## Links: verified phone or card
 
-Tenkyu holds a starter sign-up at 50% of the grant until something real vouches for it. A verified phone or a card fingerprint is what lifts an honest user above that 50% starter hold. The recipe can pass one on: give `createHandler` a `verifiedLinks({ email })` function that returns `{ phone: "+14155550100" }` for a phone YOUR app verified (an OTP you ran). It is sent to Tenkyu as `links: { phone }`. It must come from your server-side state, never from the browser body: the function ignores any `phone` or `links` in the body, because a browser could claim any number. The value must be E.164 or it is dropped, and a lookup error just means no links.
+Only on the opt-in `ai` preset: Tenkyu holds an unverified sign-up at 50% of the grant, and the held half is **not given back later** (there is no earn-back for it). A verified phone or a card fingerprint sent WITH the check is what gives an honest user the full grant. On the default preset (every new customer) none of this applies: an `allow` is the full grant. The recipe can pass one on: give `createHandler` a `verifiedLinks({ email })` function that returns `{ phone: "+14155550100" }` for a phone YOUR app verified (an OTP you ran). It is sent to Tenkyu as `links: { phone }`. It must come from your server-side state, never from the browser body: the function ignores any `phone` or `links` in the body, because a browser could claim any number. The value must be E.164 or it is dropped, and a lookup error just means no links.
 
 ## Release the rest after email verification
 
 A `review` decision writes 25% of the grant, and many honest users land there because they share a network (a school, a carrier, a family). The `/v1/check` answer carries `earn_back.requires`: `"email"` when everything that fired is what a shared network produces, `"phone_or_card"` otherwise. Once your app has confirmed the user's email (Supabase sets `email_confirmed_at`), call `POST /v1/earn-back` from server-side code with the same `request_id` this function sent to `/v1/check`, `{"request_id": "...", "proof": "email_verified"}`. The answer `{"extra_credit_fraction": 0.75, "granted": true}` is what to add to the user's `credits` row (`round(GRANT * extra_credit_fraction)`). It is idempotent per sign-up, so top up once. `"phone_or_card"` decisions need `"proof": "phone_verified"` or `"card_verified"` plus `"links": {"phone": "+14155550100"}` from a phone your app verified (an email is refused for them). Never take the proof from the browser. See `hosted/API.md`, "POST /v1/earn-back". On the Ginga plan `tenkyu-drip` does this for you (next section).
 
-## Ginga: slow credit release (drip)
+## Ginga only: slow credit release (drip)
 
 **Ginga plan only** (a running trial counts). On every other plan Tenkyu sends no `drip`, `/v1/activity` answers 403 `plan_required`, and none of this applies: skip the section. On Ginga, `/v1/check` answers `drip: {now, held}`: give `GRANT * drip.now` at sign-up and the held rest follows real use. All fractions are shares of your FULL grant. About 10 minutes:
 

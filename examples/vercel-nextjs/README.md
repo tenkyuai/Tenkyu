@@ -8,11 +8,11 @@ Scores each sign-up with Tenkyu (allow, review, block) and grants free AI credit
 - `lib/guards.ts`: strict IP check, rate-limit key (IPv6 /64), token bucket, capped body read, request id.
 - `lib/tenkyu.ts`: server-only client, one per server instance.
 - `lib/app-auth.ts`: **placeholder** for your own `createUser`, `grantCredits` and verified-links lookup. Both throw in production on purpose.
-- `lib/drip.ts`, `lib/app-drip.ts`, `app/api/cron/tenkyu-drip/route.ts`: Ginga plan only, the slow credit release (see "Ginga: slow credit release (drip)").
+- `lib/drip.ts`, `lib/app-drip.ts`, `app/api/cron/tenkyu-drip/route.ts`: Ginga plan only, the slow credit release (see "Ginga only: slow credit release (drip)").
 - `lib/supabase-auth.ts`: a tested Supabase Auth adapter for `createUser` and `grantCredits` (see "Using Supabase Auth"). Optional.
 - `test/`: Deno tests with a `next/server` shim, no network.
 
-## Setup in 5 steps
+## Setup in 5 steps (about 5 minutes)
 
 1. Copy this folder's `middleware.ts`, `app/api/signup/`, and `lib/` (all six files; `lib/supabase-auth.ts` only if you use Supabase) into your Next.js app (keep `middleware.ts` at the project root, or in `src/` if you use it).
 2. Install the client. **The `tenkyu` package is not published to npm yet, so `npm install tenkyu` will not work today.** Until it is, install it from a clone of this repo: `cd /path/to/tenkyu/clients/js && npm install && npm run build && npm pack` creates `tenkyu-0.1.0.tgz`; then in your app run `npm install /path/to/tenkyu/clients/js/tenkyu-0.1.0.tgz` (a tarball is safest on Vercel, because a `file:` link to a folder outside your repo does not exist at build time; commit the `.tgz` into your repo, for example under `vendor/`, and install that path). When it is published this becomes `npm install tenkyu`. Then delete the `paths` block in `tsconfig.json` (it only points at the local client so this repo can type-check the example) and delete `types/next-shims.d.ts` and `test/` if you do not want the tests.
@@ -87,7 +87,7 @@ When that person writes to support:
 
 ## Links: verified phone or card
 
-Tenkyu holds a new sign-up at 50% of the grant (the starter hold) until something real vouches for it. A verified phone or a card fingerprint is what lifts an honest user above that 50%. Implement `getVerifiedLinks({ email })` in `lib/app-auth.ts` to return `{ phone: "+14155550100" }` for a phone YOUR app verified (an OTP you ran). It is sent to Tenkyu as `links: { phone }`. It comes only from your server-side state, never from the request body (a browser could claim any number); the route ignores `phone` and `links` in the body. The value must be E.164 or it is dropped. The placeholder returns nothing.
+Only on the opt-in `ai` preset (every new customer starts on `default`, where an `allow` is the full grant): Tenkyu holds an unverified sign-up at 50% of the grant (the starter hold), and the held half is **not given back later**. A verified phone or a card fingerprint sent with the check is what gives an honest user the full grant ([what each action gives](../../docs/api.md#what-allow-review-and-block-give)). Implement `getVerifiedLinks({ email })` in `lib/app-auth.ts` to return `{ phone: "+14155550100" }` for a phone YOUR app verified (an OTP you ran). It is sent to Tenkyu as `links: { phone }`. It comes only from your server-side state, never from the request body (a browser could claim any number); the route ignores `phone` and `links` in the body. The value must be E.164 or it is dropped. The placeholder returns nothing.
 
 ## Release the rest after email verification
 
@@ -106,7 +106,7 @@ if (result.granted) {
 
 It is idempotent per sign-up (a second call returns the same answer, so do the top-up once, keyed on your own record), throws on failure (the user keeps the 25% and you can retry), and returns `granted: false` for a decision that is not a review, whose proof does not satisfy `requires`, or that you marked as a farmer since. For `phone_or_card` pass the verified value: `earnBack(requestId, "phone_verified", { phone })`. While your account is in shadow mode the answer is `granted: false` with `would_extra_credit_fraction`, because the full grant was already given. API details: `hosted/API.md`, "POST /v1/earn-back".
 
-## Ginga: slow credit release (drip)
+## Ginga only: slow credit release (drip)
 
 **Ginga plan only** (a running trial counts). On every other plan Tenkyu sends no `drip` and `/v1/activity` answers 403 `plan_required`: skip this section, nothing here changes your grant. On Ginga, `check()` answers `drip: {now, held}`: give `GRANT * drip.now` at sign-up, and the held rest follows real use. Fractions are shares of your FULL grant. About 10 minutes:
 

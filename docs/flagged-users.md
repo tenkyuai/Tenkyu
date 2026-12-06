@@ -61,7 +61,7 @@ Set `trusted_proxies` to the number of reverse proxies you run. With the wrong v
 
 - **A plain email signup, no phone or card step: the default `Guard()`.** A clean signup gets 1.0, and review and block work as described above.
 - **You verify a phone or card and send it in `links`: `Guard.for_ai_apps()`.** It gives half the grant to any unverified signup, which cuts what residential farmers get roughly in half, and lifts verified users to the full grant. A `review` still gets 0.25. Without a verified link, every honest user starts at 50%, which is by design (on the benchmark, honest users' average grant was 49% against 97% for the default; with a card on every signup it was back to 97%).
-- **Hosted:** a new account has preset `ai` today, and moving to `default` is an operator command (`set-preset`, see [hosted/API.md](https://github.com/tenkyuai/tenkyu/blob/main/docs/api.md), "Guard preset"). If your signup has no phone or card step, ask for `default` before you go live.
+- **Hosted:** a new account has preset `default`. `ai` is opt-in (Settings, or the operator command `set-preset`; see [docs/api.md](https://github.com/tenkyuai/tenkyu/blob/main/docs/api.md), "Guard preset"), for apps that verify a phone or card at signup: the held half of an unverified signup is not given back later. Accounts created before 2026-12-06 keep the preset they had, so check Settings.
 
 ## Report false positives
 

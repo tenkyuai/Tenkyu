@@ -11,8 +11,10 @@ What this does with each delivery:
   4. Grants int(GRANT * decision.credit_fraction) credits in YOUR database.
   5. Answers 200 only once the grant is saved. Any crash before that is a 500, and Clerk retries.
 
-Webhooks carry no IP address and no device id. Only the email signals (and phone/OAuth links) work here.
+Webhooks carry no IP address, user agent or device id. Only the email signals (and phone/OAuth links) work here:
+signup_from_clerk() marks the Signup context="server_webhook", so the missing user agent is not counted against the user.
 For IP and device signals, call Guard from your own signup endpoint instead (examples/fastapi_app.py).
+To score with the hosted API instead of the local Guard, see examples/fastapi-hosted/README.md ("Clerk or another webhook").
 """
 import json
 import os

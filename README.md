@@ -32,7 +32,7 @@ If `tenkyu` is not on your PATH, use `python -m tenkyu audit --sample`. The full
 New here? Three ways in:
 
 - **Library only.** Run the audit below on your own signup export. Nothing leaves your machine.
-- **Supabase or Vercel.** Copy a recipe: [`examples/supabase-edge-function`](https://github.com/tenkyuai/tenkyu/tree/main/examples/supabase-edge-function) or [`examples/vercel-nextjs`](https://github.com/tenkyuai/tenkyu/tree/main/examples/vercel-nextjs). Each creates the account first, then checks it with the hosted API and grants credits by verdict. The hosted API is built but not deployed yet, and the JS client is not on npm yet, so you cannot run a recipe against a live service today. The hosted service (API, dashboard, shared farmer network, paid plans) is closed source; its public API is documented in [docs/api.md](https://github.com/tenkyuai/tenkyu/blob/main/docs/api.md). This library stays open source (MIT).
+- **Supabase or Vercel.** Copy a recipe: [`examples/supabase-edge-function`](https://github.com/tenkyuai/tenkyu/tree/main/examples/supabase-edge-function) or [`examples/vercel-nextjs`](https://github.com/tenkyuai/tenkyu/tree/main/examples/vercel-nextjs). Each creates the account first, then checks it with the hosted API and grants credits by verdict. The hosted API's base URL will be `https://api.tenkyu.dev` (it is not live yet; to use another deployment, set `TENKYU_BASE_URL`, or `TENKYU_URL` in the Python and Supabase examples). The JS client is not on npm yet: install it from this repository with the tested steps in [`clients/js/README.md`](https://github.com/tenkyuai/tenkyu/blob/main/clients/js/README.md#install). Python apps: [`examples/fastapi-hosted`](https://github.com/tenkyuai/tenkyu/tree/main/examples/fastapi-hosted). The hosted service (API, dashboard, shared farmer network, paid plans) is closed source; its public API is documented in [docs/api.md](https://github.com/tenkyuai/tenkyu/blob/main/docs/api.md). This library stays open source (MIT).
 - **Watch before you enforce.** A new hosted account starts in shadow mode for 7 days, and the library has `Guard(shadow=True)`. Nobody is refused. In the first week, label the signups you know and read your accuracy: [Your first week with Tenkyu](https://github.com/tenkyuai/tenkyu/blob/main/docs/first-week.md).
 
 ## First, find out what you already lost
@@ -289,7 +289,7 @@ Release the rest after the user verifies something that costs a farmer effort (a
 A farmer with a new inbox, home IP and device for every account shares nothing Tenkyu can link. Three settings, all off by default, limit what such a farm gets:
 
 - `links`: pass stable ids your app already has, such as a Stripe card fingerprint or a verified phone. Accounts that share one are flagged as the same person (`link_reuse`). Values are stored as hashes, never in the clear, but a plain SHA-256 of a guessable value (a phone number, a short id) can be checked by anyone who holds the store and tries candidates. Pass `Guard(link_secret=<16+ secret bytes>)` so they are keyed with HMAC-SHA256 instead (Tenkyu warns once if you use `links` without it).
-- `starter_fraction`: signups without a `phone` or `card` link get at most this share of the free grant until they verify.
+- `starter_fraction`: signups without a `phone` or `card` link get at most this share of the free grant. "Verify" means your app sends the verified `phone` or `card` link with the check: an `allow` held at the starter share does not get the rest later (only a `review` has `earn_back`), so honest users who sign up without one stay at that share. Leave it off unless your signup verifies a phone or card.
 - `surge_threshold`: when this many unverified signups were released credits within an hour, the next ones get none until they verify. A real launch day can trip it too, so start high and watch `limit` in the decisions.
 
 ```python
@@ -346,7 +346,7 @@ Top reasons:
 
 If Clerk or Supabase Auth creates your users, score them from the signup webhook. `verify_webhook` checks the signature (Svix and Standard Webhooks, stdlib only) and rejects stale or forged requests. The webhook fires after the account exists, so use `credit_fraction` to decide how many free credits to grant. A verified phone and OAuth account ids are passed as `links` automatically. Users who sign up by phone have no email (Clerk gives `email=None`, Supabase `""`): a missing email is not an error and produces no email signal, so they are scored on the other signals; only a supplied but malformed address is blocked.
 
-**Webhooks carry no IP address and no device id, so only email-based signals work there** (plus phone and OAuth links). If you want the IP and device signals, call Guard from your own signup endpoint: right after the user submits the form and you have validated it, before you grant any credits. See [`examples/fastapi_app.py`](https://github.com/tenkyuai/tenkyu/blob/main/examples/fastapi_app.py).
+**Webhooks carry no IP address, user agent or device id, so only email-based signals work there** (plus phone and OAuth links). `signup_from_clerk` and `signup_from_supabase` set `Signup(context="server_webhook")` for you: that tells Guard the missing user agent and IP are expected here, so they are not scored (`no_user_agent`, the IP rules); every other signal still applies. With the hosted API send `"context": "server_webhook"` in `POST /v1/check`. To test a webhook route without Clerk or Supabase, `tenkyu.webhooks.sign_webhook(secret, body)` makes the signature headers. If you want the IP and device signals, call Guard from your own signup endpoint: right after the user submits the form and you have validated it, before you grant any credits. See [`examples/fastapi_app.py`](https://github.com/tenkyuai/tenkyu/blob/main/examples/fastapi_app.py).
 
 A complete FastAPI route is in [`examples/fastapi-clerk/app.py`](https://github.com/tenkyuai/tenkyu/blob/main/examples/fastapi-clerk/app.py). It reads the raw body, checks the `svix-*` headers with the secret in `CLERK_WEBHOOK_SECRET`, scores the user with a `SQLiteStore` guard and saves the grant in your own database. The core of it:
 
@@ -439,7 +439,7 @@ Flags are not the whole story. What matters is how many free grants farmers walk
 | Guard.for_ai_apps() + card link | 0% | 0% | 97% | 96% |
 
 - The default setting catches cheap tricks but gives residential farmers (new inbox, home IP and device each time) everything.
-- `Guard.for_ai_apps()` halves what residential farmers get, but honest users also start at half a grant until they verify a phone or card. Unlock the rest on verification.
+- `Guard.for_ai_apps()` halves what residential farmers get, but honest users also get half a grant unless a verified phone or card comes with the signup, and that half is not released later. Use it only when your signup verifies a phone or card.
 - The card-link row assumes every signup carries a card fingerprint, each farmer reuses one card, and each honest user has their own. It only applies to apps that take a card. Run `PYTHONPATH=src python benchmarks/farming_bench.py` to reproduce.
 
 ## How well does it work?

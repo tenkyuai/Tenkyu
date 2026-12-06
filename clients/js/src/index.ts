@@ -83,6 +83,13 @@ export interface SignupCheck {
   links?: { phone?: string; card?: string; [name: string]: string | undefined };
   /** Idempotency key, honoured for 24 h. */
   request_id?: string;
+  /**
+   * Where this signup comes from. Omit it (or `"browser"`) for a signup your own route saw, with the visitor's `ip` and
+   * `user_agent`. Use `"server_webhook"` for an auth provider's webhook (Clerk `user.created`, a Supabase auth webhook): there
+   * is no visitor user agent or IP by design, so Tenkyu does not count their absence against the signup (no `no_user_agent`,
+   * no IP signals; every other signal still applies). Any `ip` or `user_agent` sent with it is ignored.
+   */
+  context?: "browser" | "server_webhook";
 }
 
 export interface Signal {
@@ -137,6 +144,7 @@ export interface Usage {
 
 export interface TenkyuOptions {
   apiKey: string;
+  /** Default: the `TENKYU_BASE_URL` environment variable when set (Node, Deno, Bun), else https://api.tenkyu.dev. */
   baseUrl?: string;
   /**
    * Overall deadline for one call, in ms. Default 1500. It covers every attempt and the wait before a
@@ -250,7 +258,7 @@ export class Tenkyu {
       throw new TenkyuError("unauthorized", 0, "Tenkyu: apiKey is required");
     }
     this.#apiKey = options.apiKey;
-    this.#baseUrl = checkedBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.#baseUrl = checkedBaseUrl(options.baseUrl ?? envBaseUrl() ?? DEFAULT_BASE_URL);
     this.#timeoutMs = options.timeoutMs ?? 1500;
     this.#failOpen = options.failOpen ?? true;
     this.#failOpenCreditFraction = normalizeFraction(options.failOpenCreditFraction);
@@ -431,6 +439,17 @@ export function isRefusedInBetween(err: unknown): boolean {
 }
 
 /** `https`, or `http` only for localhost, 127.0.0.1 and [::1]: the bearer key must never travel in clear text. */
+/** TENKYU_BASE_URL from the environment, when the runtime has one (Node, Bun, Deno's node compat); never throws. */
+function envBaseUrl(): string | undefined {
+  try {
+    const g = globalThis as { process?: { env?: Record<string, string | undefined> } };
+    const v = g.process?.env?.TENKYU_BASE_URL;
+    return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function checkedBaseUrl(raw: string): string {
   let url: URL;
   try {

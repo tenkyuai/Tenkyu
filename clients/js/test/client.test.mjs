@@ -408,3 +408,34 @@ test("baseUrl: https always; http only for localhost, 127.0.0.1 and [::1]; anyth
     assert.throws(() => new Tenkyu({ apiKey: KEY, baseUrl: bad, fetch: f }), /https|baseUrl/i, bad);
   }
 });
+
+test("baseUrl defaults to TENKYU_BASE_URL when the option is absent; the option wins; an empty variable is ignored", async () => {
+  const saved = process.env.TENKYU_BASE_URL;
+  try {
+    const f = fakeFetch(() => reply(200, DECISION));
+    process.env.TENKYU_BASE_URL = "http://127.0.0.1:8787";
+    await new Tenkyu({ apiKey: KEY, fetch: f }).check({ email: "a@b.co" });
+    assert.equal(f.calls[0].url, "http://127.0.0.1:8787/v1/check");
+    await new Tenkyu({ apiKey: KEY, baseUrl: "https://x.test", fetch: f }).check({ email: "a@b.co" });
+    assert.equal(f.calls[1].url, "https://x.test/v1/check");
+    process.env.TENKYU_BASE_URL = "  ";
+    await new Tenkyu({ apiKey: KEY, fetch: f }).check({ email: "a@b.co" });
+    assert.equal(f.calls[2].url, "https://api.tenkyu.dev/v1/check");
+    delete process.env.TENKYU_BASE_URL;
+    await new Tenkyu({ apiKey: KEY, fetch: f }).check({ email: "a@b.co" });
+    assert.equal(f.calls[3].url, "https://api.tenkyu.dev/v1/check");
+    // the https rule applies to the variable too: the key must not travel in clear text because of a typo in the environment
+    process.env.TENKYU_BASE_URL = "http://api.example.com";
+    assert.throws(() => new Tenkyu({ apiKey: KEY, fetch: f }), /https|baseUrl/i);
+  } finally {
+    if (saved === undefined) delete process.env.TENKYU_BASE_URL; else process.env.TENKYU_BASE_URL = saved;
+  }
+});
+
+test('context "server_webhook" is sent as given, and nothing is added when it is absent', async () => {
+  const f = fakeFetch(() => reply(200, DECISION));
+  await make(f).check({ email: "a@b.co", request_id: "clerk_user_1", context: "server_webhook" });
+  assert.deepEqual(JSON.parse(f.calls[0].init.body), { email: "a@b.co", request_id: "clerk_user_1", context: "server_webhook" });
+  await make(f).check({ email: "a@b.co" });
+  assert.equal("context" in JSON.parse(f.calls[1].init.body), false);
+});

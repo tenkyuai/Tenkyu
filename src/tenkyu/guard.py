@@ -9,7 +9,7 @@ import logging
 import time
 import warnings
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, List, Optional
 
 from . import signals as S
@@ -19,6 +19,8 @@ from . import domains as D
 from .store import MemoryStore
 
 ALLOW, REVIEW, BLOCK = "allow", "review", "block"
+SERVER_WEBHOOK = "server_webhook"
+CONTEXTS = frozenset({"browser", SERVER_WEBHOOK})  # Signup.context; None means "browser"
 
 
 @dataclass
@@ -29,6 +31,7 @@ class Signup:
     user_agent: Optional[str] = None
     ts: Optional[float] = None
     links: Optional[dict] = None  # stable ids your app already has, e.g. {"card": stripe_fingerprint, "phone": verified_phone}
+    context: Optional[str] = None  # "server_webhook": sent by an auth provider's webhook, so there is no visitor user agent or IP by design
 
 
 @dataclass
@@ -263,7 +266,8 @@ class Guard:
         """Recommended settings for AI apps with a free credit grant: unverified new accounts get half the grant
         (starter_fraction=0.5) and, when 25 unverified accounts were released credits within an hour, the next ones
         must verify a phone or card first (surge_threshold=25). Pass phone or card links to give verified users
-        the full grant. Any argument can be overridden."""
+        the full grant: an allow held at half is not released later (only a review has an earn_back), so use it only when your
+        signup verifies a phone or card. Any argument can be overridden."""
         return cls(**{"starter_fraction": 0.5, "surge_threshold": 25, **overrides})
 
     def check(self, signup: Signup, record: bool = True) -> Decision:
@@ -272,6 +276,8 @@ class Guard:
         Reading the history and recording the signup happen as one step: without that, a farmer who
         sends many aliases of one person in parallel gets every one of them past the alias check."""
         _link_keys(signup.links, self.link_secret, self.default_country_code)  # validate before taking any lock or writing anything
+        if signup.context is not None and signup.context not in CONTEXTS:
+            raise ValueError(f"Signup.context must be one of {sorted(CONTEXTS)} or None")
         if self.link_secret is None and signup.links and not self._warned_link_secret:
             with self._lock:
                 first, self._warned_link_secret = not self._warned_link_secret, True
@@ -479,6 +485,8 @@ class Guard:
         return not any(s.score > 0 and not (s.name in quiet and id(s) in builtin_ids) for s in sigs)
 
     def _check(self, signup: Signup, record: bool) -> Decision:
+        if signup.context == SERVER_WEBHOOK and (signup.ip is not None or signup.user_agent is not None):
+            signup = replace(signup, ip=None, user_agent=None)  # the sender's address and agent are the provider's, not the visitor's
         try:
             now = float(signup.ts) if signup.ts is not None else self.clock()
         except (TypeError, ValueError, OverflowError):
@@ -502,7 +510,8 @@ class Guard:
         crowd_ids = set()  # the subset an honest crowd explains (shared network, family device, busy school): earn_back "email"
         owner_ids = set()  # identity of the built-in owner_after_aliases signal, so a custom one cannot force review
         found: List[Optional[S.Signal]] = [
-            S.invalid_email(norm, signup.email), S.disposable_email(norm, self.disposable), S.headless_agent(signup.user_agent),
+            S.invalid_email(norm, signup.email), S.disposable_email(norm, self.disposable),
+            None if signup.context == SERVER_WEBHOOK else S.headless_agent(signup.user_agent),
             L.lookalike_signal(norm, signup.email), L.obfuscation_signal(signup.email)]
 
         net_tok = self._blind(net) if net else None
