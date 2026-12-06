@@ -17,7 +17,7 @@ function fraction(name: string, fallback: number): number {
 
 const config: Config = {
   tenkyuApiKey: Deno.env.get("TENKYU_API_KEY") ?? "",
-  tenkyuUrl: Deno.env.get("TENKYU_URL") ?? "https://api.tenkyu.dev",
+  tenkyuUrl: Deno.env.get("TENKYU_BASE_URL") ?? Deno.env.get("TENKYU_URL") ?? "https://api.tenkyu.dev",
   timeoutMs: 1500,
   grant: num("GRANT", 300),
   allowedOrigin: Deno.env.get("ALLOWED_ORIGIN") ?? "",
@@ -62,7 +62,7 @@ const waitUntil = typeof EdgeRuntime !== "undefined" ? (work: Promise<void>) => 
 // DENO_DEPLOYMENT_ID is set (UNVERIFIED that Supabase sets it: set NODE_ENV=production as a secret to be sure).
 const production =
   Deno.env.get("NODE_ENV") === "production" || Deno.env.get("DENO_ENV") === "production" || Deno.env.get("DENO_DEPLOYMENT_ID") !== undefined;
-// TENKYU_URL must be https (http only for localhost): createHandler throws at startup otherwise.
+// TENKYU_BASE_URL (the old name TENKYU_URL is still read) must be https (http only for localhost): createHandler throws at startup otherwise.
 Deno.serve(createHandler({
   config, fetch, authClient, adminClient, production, allowInlineScoring: Deno.env.get(ALLOW_INLINE_SCORING_ENV) === "1",
   ...(waitUntil ? { waitUntil } : {}),

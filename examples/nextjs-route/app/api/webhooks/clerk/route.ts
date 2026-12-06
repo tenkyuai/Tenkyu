@@ -31,7 +31,8 @@ export async function POST(req: Request) {
     decision = await tenkyu.check({
       email,
       request_id: `clerk_${event.data.id}`, // idempotent across webhook retries
-      // A webhook has no visitor user agent or IP, by design: say so, or Tenkyu counts the missing user agent against the signup.
+      // A webhook has no visitor user agent or IP, by design: say so, or every signup gets the weak reason "no user agent sent".
+      // ONLY for a provider-to-server webhook like this one. Never send it on a route a visitor calls.
       context: "server_webhook",
     });
   } catch (err) {
@@ -41,6 +42,10 @@ export async function POST(req: Request) {
     console.error("tenkyu check failed, no credits granted:", err instanceof TenkyuError ? `${err.code} (${err.status})` : "unexpected error");
     return Response.json({ ok: true, credits: 0 }); // store 0 credits for event.data.id and flag it for a look
   }
+  // decision.degraded: Tenkyu was unreachable (a wrong TENKYU_BASE_URL looks exactly like an outage), so `credits` below is the
+  // reduced fail-open grant and decision.id is not usable. The client logs it once a minute; alert on it, or fix the URL.
+  if (decision.degraded) console.error("tenkyu degraded decision: reduced grant, check TENKYU_BASE_URL and Tenkyu's status");
+  if (decision.warnings?.length) console.error("tenkyu warnings:", decision.warnings.join(",")); // e.g. context_ignored_ip_or_ua_present
   // Ginga plan: grantFraction() is `drip.now` (the rest is held until the drip release below), else credit_fraction.
   const credits = Math.round(GRANT * grantFraction(decision));
   // Store it in YOUR database (not in Clerk's public metadata). Ginga only, to release held credit later, also keep:

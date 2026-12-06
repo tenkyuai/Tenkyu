@@ -9,16 +9,16 @@ You need Python 3.11 or newer and a Tenkyu **test key** (`tk_test_...`: the dash
 ```bash
 pip install tenkyu fastapi uvicorn httpx
 export TENKYU_KEY=tk_test_...
-# export TENKYU_URL=http://127.0.0.1:8080      # only to use another Tenkyu host; the default is https://api.tenkyu.dev
+# export TENKYU_BASE_URL=http://127.0.0.1:8080 # only to use another Tenkyu host; the default is https://api.tenkyu.dev
 uvicorn app:app --port 8000                     # run this in the folder that holds app.py
 
 curl -s localhost:8000/signup -H 'content-type: application/json' \
   -H 'user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36' \
-  -d '{"email":"first.try@gmail.com","device_id":"dev-1"}'
+  -d '{"email":"py.try@gmail.com","device_id":"3f2b8c1e-5a7d-4e90-b1c4-8d2a6f0e9b17"}'
 # {"ok":true,"credits":500,"action":"allow","source":"hosted"}
 ```
 
-`credits` is `GRANT * credit_fraction` (`GRANT` is 500 here: `export GRANT=...`). `"source":"hosted"` means Tenkyu answered; stop the service or set `TENKYU_URL=http://127.0.0.1:9`, sign up again with a **new** email, and you get `"source":"local"`: your own library rules decided and the user still got credits. Use a fresh email on every try; the same address twice is an alias signup.
+`credits` is `GRANT * credit_fraction`. `GRANT` is your own number in your own unit (500 here, only a placeholder: `export GRANT=...`; [the credit unit](../../docs/api.md#what-allow-review-and-block-give)). `"source":"hosted"` means Tenkyu answered; stop the service or set `TENKYU_BASE_URL=http://127.0.0.1:9`, sign up again with a **new** email, and you get `"source":"local"`: your own library rules decided and the user still got credits. Use a fresh email on every try, and a different one from the other quickstarts if you follow two in a row (this one uses `py.try@`); the same address twice is an alias signup.
 
 On a new customer's preset (`default`) an honest `allow` is the full grant. If you get half (`credit_fraction` 0.5), your account is on the opt-in `ai` preset, which holds half of every signup that did not verify a phone or card, and the held half is not given back: ask for the `default` preset, or send a verified phone or card as `links`. [What allow, review and block give](../../docs/api.md#what-allow-review-and-block-give).
 
@@ -34,7 +34,7 @@ Behind a proxy, pass `trusted_proxies=N` to `signup_from_request` (it trusts onl
 
 ## Clerk or another webhook
 
-A webhook has no visitor IP or user agent. Verify the signature with the library, then send the email with `"context": "server_webhook"` so the missing user agent is not counted against the user:
+A webhook has no visitor IP or user agent. Verify the signature with the library, then send the email with `"context": "server_webhook"`, because a webhook has no visitor user agent or IP. **That context is only for provider-to-server webhooks; never send it on a route a visitor calls** (with an `ip` or `user_agent` in the same request, Tenkyu ignores it and the answer has `warnings: ["context_ignored_ip_or_ua_present"]`):
 
 ```python
 from tenkyu.webhooks import verify_webhook, signup_from_clerk   # stdlib only; verify_webhook raises WebhookError on a bad signature

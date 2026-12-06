@@ -1,13 +1,13 @@
 # Tenkyu hosted API, v1 contract
 
-Base URL: `https://api.tenkyu.dev` (not live yet). JSON in and out. UTF-8. Max body 16 KB. To use another deployment (a local or self-hosted service, staging), send the same requests to its base URL: the JS client reads `TENKYU_BASE_URL` (or its `baseUrl` option). A key only works on the service that issued it.
+Base URL: `https://api.tenkyu.dev` (not live yet). JSON in and out. UTF-8. Max body 16 KB. To use another deployment (a local or self-hosted service, staging), send the same requests to its base URL: the JS client reads `TENKYU_BASE_URL` (or its `baseUrl` option), and so do the examples (the Python and Supabase examples still read the old name `TENKYU_URL`, deprecated). A key only works on the service that issued it.
 
 Auth: `Authorization: Bearer <key>`. Keys look like `tk_live_<43 chars>` or `tk_test_<43 chars>`
 (32 random bytes, base64url). Only the SHA-256 of a key is stored. A key is shown once, at creation.
 
 ## What allow, review and block give
 
-Fractions are shares of your FULL grant `GRANT`; the grant to give now is `GRANT * credit_fraction`. Your **preset** sets it, and **every new customer starts on `default`** (`ai` is opt-in, for apps that verify a phone or card when someone signs up; see "Guard preset"). A customer created before 2026-12-06 keeps the preset it has: check Settings.
+Fractions are shares of your FULL grant `GRANT`, which is your own number in your own unit (Tenkyu never sees your credits; the examples use 100, 300 or 500 only as placeholders); the grant to give now is `GRANT * credit_fraction`. Your **preset** sets it, and **every new customer starts on `default`** (`ai` is opt-in, for apps that verify a phone or card when someone signs up; see "Guard preset"). A customer created before 2026-12-06 keeps the preset it has: check Settings.
 
 | Action | Preset `default` (new customers) | Preset `ai` (opt-in) |
 | --- | --- | --- |
@@ -27,9 +27,14 @@ Request:
 ```
 All fields optional except that at least one of email, ip, device_id must be present.
 `context` (optional): `"browser"` (the default: your own route saw the visitor, send their `ip` and `user_agent`) or `"server_webhook"`.
-Send `"server_webhook"` from an auth provider's webhook (Clerk `user.created`, a Supabase auth or database webhook): it has no visitor user
-agent or IP by design, so a missing user agent (`no_user_agent`) and the IP signals do not count against the signup; every other signal
-still applies. An `ip` or `user_agent` sent with it is ignored; with it at least one of `email` or `device_id` must be present. Any other value is a 400. `ts` defaults to server time;
+**`server_webhook` is only for provider-to-server webhooks (Clerk `user.created`, a Supabase auth or database webhook). Never send it on a route a visitor calls.**
+A webhook has no visitor user agent or IP by design, so with it a missing user agent (`no_user_agent`) and the IP signals do not count against
+the signup; every other signal (email, device id, links, the network) still applies, plus `webhook_burst` (many webhook signups for your account in
+10 minutes, far above your usual rate: alone only the reason, allow with full credit; with one more signal it can tip a `review` with a phone or card way back; never a block). If the request also carries an `ip` or a
+`user_agent`, it is not a webhook: Tenkyu ignores the context, scores the request as a normal signup with every signal, and adds
+`"warnings": ["context_ignored_ip_or_ua_present"]` to the response (below). A real webhook sends neither, so its `email` or `device_id` is
+what the request needs. Any other `context` value is a 400. Without the context, a check with no `user_agent` is scored for the missing agent
+(`no user agent sent`, a weak signal). `ts` defaults to server time;
 a `ts` more than 300 s from server time is ignored (server time is used and the reasons say `client timestamp
 ignored`); a `ts` that is not a finite number is a 400. Strings must not contain NUL or lone surrogates (400).
 `request_id` makes the call idempotent for 24 h (same answer, charged once). Reusing a `request_id` with a different
@@ -42,6 +47,9 @@ Response 200:
  "reasons": ["..."], "signals": [{"name": "alias_reuse", "score": 0.9}],
  "network_match": false, "credits_exhausted": false, "mode": "live|test"}
 ```
+- `warnings` (additive, present only when there is one): problems with the request itself, as fixed strings. `"context_ignored_ip_or_ua_present"`: the
+  request sent `context: "server_webhook"` together with an `ip` or `user_agent`. A webhook has neither, so this was a visitor-facing route:
+  the context was ignored and every signal applied. Fix the route (drop the context, or drop the `ip` and `user_agent` if it really is a webhook).
 - `reasons`: fixed phrases, one per signal. They never repeat anything from the request (no domain, no link name).
 - `network_match`: true only when the shared-network signal actually fired for this signup (see "Shared network" below).
   It is true only when two or more other customers reported an identity (three for an email or device), with the one

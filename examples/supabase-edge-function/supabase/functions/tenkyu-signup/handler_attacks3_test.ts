@@ -201,11 +201,11 @@ Deno.test("attack3 C2: a cold instance pads a duplicate to a fixed 100 ms while 
   assert.ok(Math.abs(dup - brandNew) < 50, `registered ${dup} ms vs new ${brandNew} ms`);
 });
 
-// E. index.ts:20 / handler.ts:446: TENKYU_URL is not checked. The JS client (and so the Vercel recipe) now refuses
+// E. index.ts:20 / handler.ts:446: TENKYU_BASE_URL is not checked. The JS client (and so the Vercel recipe) now refuses
 // http:// (except localhost); this recipe still sends `Authorization: Bearer tk_live_...` over plain http, where
 // anyone on the path reads the key and can answer credit_fraction 1. Fix: in createHandler (or index.ts) throw unless
 // the URL is https, or http on localhost / 127.0.0.1 / [::1], as clients/js/src/index.ts checkedBaseUrl does.
-Deno.test("attack3 E: an http:// TENKYU_URL still gets the bearer key in clear text", async () => {
+Deno.test("attack3 E: an http:// TENKYU_BASE_URL still gets the bearer key in clear text", async () => {
   const sentInClear: string[] = [];
   let built = true;
   try {

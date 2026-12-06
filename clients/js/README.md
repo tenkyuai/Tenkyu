@@ -30,11 +30,15 @@ await tenkyu.outcome(d.id, "farmer"); // later, once you know
 await tenkyu.earnBack(requestId, "email_verified"); // review decisions: release the rest after your app verified the email
 ```
 
-From an auth provider's webhook (Clerk `user.created`, a Supabase auth webhook) there is no visitor user agent or IP, so say so, or the missing user agent counts against every signup:
+From an auth provider's webhook (Clerk `user.created`, a Supabase auth webhook) there is no visitor user agent or IP, so say so, or every signup gets the weak reason `no user agent sent`:
 
 ```ts
-const d = await tenkyu.check({ email, request_id: `clerk_${userId}`, context: "server_webhook" }); // ip and user_agent are ignored with this context
+const d = await tenkyu.check({ email, request_id: `clerk_${userId}`, context: "server_webhook" });
 ```
+
+**`context: "server_webhook"` is only for provider-to-server webhooks. Never send it on a route a visitor calls.** If a request carries an `ip` or `user_agent` together with it, Tenkyu ignores the context, scores a normal signup with every signal and answers `warnings: ["context_ignored_ip_or_ua_present"]` (`decision.warnings`): fix the route when you see it.
+
+A request that Tenkyu could not answer (wrong `TENKYU_BASE_URL`, a firewall, an outage) does not break signup: `check()` returns a decision with `degraded: true` and a reduced grant, and logs one line a minute (`Tenkyu unreachable or failing (code) at https://host: ...`) so a wrong base URL is not silent. Check `decision.degraded` in your own code too, for example to alert.
 
 While your account is in shadow mode (7 days from when the account was created, not from when you integrated; extend it in Settings), the decision has `shadow: true` with `would_action` and `would_credit_fraction` (what Tenkyu would have done); `action` is `allow` and `credit_fraction` is 1, so the code above works unchanged: grant by `credit_fraction` and log the would-be values to see what enforcement will do.
 

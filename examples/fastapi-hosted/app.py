@@ -4,7 +4,7 @@
     export TENKYU_KEY=tk_test_...             # a test key shows real decisions; GRANT is your free credits per signup
     uvicorn app:app --port 8000
 
-Settings (environment): TENKYU_KEY (required), TENKYU_URL (default https://api.tenkyu.dev; use http://127.0.0.1:8080 for a local
+Settings (environment): TENKYU_KEY (required), TENKYU_BASE_URL (default https://api.tenkyu.dev; the old name TENKYU_URL is still read; use http://127.0.0.1:8080 for a local
 service), GRANT (default 500), LOCAL_GUARD_DB (default tenkyu-local.db: the fallback's memory).
 
 Rules this follows (the Tenkyu API docs, "Calling from Python, with fallback"): the account exists first, then ONE check with a
@@ -22,7 +22,7 @@ from tenkyu import Guard, SQLiteStore, signup_from_request
 
 log = logging.getLogger("signup")
 GRANT = int(os.environ.get("GRANT", "500"))  # your free credits per signup
-BASE_URL = os.environ.get("TENKYU_URL", "https://api.tenkyu.dev")
+BASE_URL = os.environ.get("TENKYU_BASE_URL") or os.environ.get("TENKYU_URL") or "https://api.tenkyu.dev"  # TENKYU_URL: the old name, still read
 
 app = FastAPI()
 local = Guard(store=SQLiteStore(os.environ.get("LOCAL_GUARD_DB", "tenkyu-local.db")))  # your own rules, used only as the fallback

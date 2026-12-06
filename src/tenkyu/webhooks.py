@@ -6,7 +6,8 @@ scheme: HMAC-SHA256 over "<id>.<timestamp>.<body>" with a base64 secret prefixed
 Webhooks fire after the account exists, so use the decision to grant or hold free credits (credit_fraction),
 not to refuse the signup. Neither payload carries the visitor's IP or user agent, so the Signups built here have
 context="server_webhook": a missing user agent or IP is expected on this path and is not scored. Score at your own signup
-endpoint if you need IP signals."""
+endpoint if you need IP signals. The context is only for provider-to-server webhooks like these: never set it on a route a
+visitor calls (a Signup that carries an ip or user_agent with it is scored as a normal signup, with a warning)."""
 from __future__ import annotations
 
 import base64

@@ -21,6 +21,20 @@ from .store import MemoryStore
 ALLOW, REVIEW, BLOCK = "allow", "review", "block"
 SERVER_WEBHOOK = "server_webhook"
 CONTEXTS = frozenset({"browser", SERVER_WEBHOOK})  # Signup.context; None means "browser"
+CONTEXT_IGNORED = "context_ignored_ip_or_ua_present"  # Decision.warnings / the hosted response's `warnings`
+
+
+def _sent(value) -> bool:
+    """True when a request field carries something: not None, and not a blank string."""
+    return value is not None and not (isinstance(value, str) and not value.strip())
+
+
+def context_warnings(signup: "Signup") -> List[str]:
+    """Warnings about the request itself. server_webhook is for a provider's webhook, which has no visitor IP or user agent; a request
+    that carries either is a visitor-facing route that sent the context by mistake, so the context is ignored (a normal signup)."""
+    if signup.context == SERVER_WEBHOOK and (_sent(signup.ip) or _sent(signup.user_agent)):
+        return [CONTEXT_IGNORED]
+    return []
 
 
 @dataclass
@@ -31,7 +45,7 @@ class Signup:
     user_agent: Optional[str] = None
     ts: Optional[float] = None
     links: Optional[dict] = None  # stable ids your app already has, e.g. {"card": stripe_fingerprint, "phone": verified_phone}
-    context: Optional[str] = None  # "server_webhook": sent by an auth provider's webhook, so there is no visitor user agent or IP by design
+    context: Optional[str] = None  # "server_webhook": ONLY for an auth provider's webhook (no visitor user agent or IP by design); never on a route a visitor calls. With an ip or user_agent it is ignored and Decision.warnings says so
 
 
 @dataclass
@@ -45,6 +59,7 @@ class Decision:
     shadow_action: Optional[str] = None  # in shadow mode: what Tenkyu would have done; action is then always allow
     would_credit_fraction: Optional[float] = None  # in shadow mode: the credit_fraction Tenkyu would have released
     would_limit: Optional[str] = None  # in shadow mode: the limit that would have applied
+    warnings: List[str] = field(default_factory=list)  # about the request, not the person: ["context_ignored_ip_or_ua_present"]
     earn_back: Optional[dict] = None  # REVIEW only: {"requires": "email" | "phone_or_card", "reason": ...}, the proof that releases the rest of the grant (Guard.earn_back)
     would_earn_back: Optional[dict] = None  # in shadow mode: the earn_back the real decision (review) would have carried
     _earn: Optional[dict] = field(default=None, repr=False, compare=False)  # what Guard.earn_back needs to find this signup again
@@ -66,6 +81,8 @@ class Decision:
             out["earn_back"] = dict(self.earn_back)
         if self.would_earn_back is not None:
             out["would_earn_back"] = dict(self.would_earn_back)
+        if self.warnings:
+            out["warnings"] = list(self.warnings)
         return out
 
 
@@ -171,6 +188,13 @@ NET_TRUST_PER_PROOF = 8  # signups per hour per IP a trusted shared network lets
 NET_TRUST_BASE = 6  # a network with no telltale in 24h lets this many human-looking signups an hour per IP through (own device each, plain emails)
 DEVICE_HOUSEHOLD_FREE = 2  # accounts one device can carry in a week, on one network and not seconds apart, before device_reuse fires (a household of 2)
 NET_TRUST_BAD_RATIO = 4  # telltales (real risk signals or blocks from the network in 24h) must stay under 1/4 of the proofs
+WEBHOOK_BURST_WINDOW = 600.0  # webhook_burst: server_webhook signups of one customer counted over this many seconds
+WEBHOOK_BURST_FLOOR = 15  # ... and it never fires below this many in the window (the same number as NETWORK_BURST_ALONE)
+WEBHOOK_BURST_FACTOR = 8  # ... nor below this many times the customer's usual number for a window
+WEBHOOK_BURST_BASE = 86400.0  # the usual rate is read from the day before the last WEBHOOK_BURST_QUIET seconds
+WEBHOOK_BURST_QUIET = 10800.0
+WEBHOOK_BURST_SCORE = 0.2  # below review_at: alone it only adds a reason (an honest launch spike is not reviewed); with another signal it tips a review, never a block (see _check)
+WEBHOOK_BURST_MAX_KNOWN = 1800  # the store keeps 2000 events per key: a customer above this has no usable baseline, so the signal stays silent
 NETWORK_DAILY_CAP = 30  # full grants per /24 (IPv4) or /48 (IPv6) network in 24 hours; past it, ALLOW becomes REVIEW
 
 
@@ -484,9 +508,30 @@ class Guard:
         quiet = {"ip_burst", "ip_velocity", "odd_domain", "domain_burst"} | ({"device_reuse"} if dev_single_net else set())
         return not any(s.score > 0 and not (s.name in quiet and id(s) in builtin_ids) for s in sigs)
 
+    @staticmethod
+    def _webhook_burst(st, now: float) -> Optional[S.Signal]:
+        """webhook_burst: many server_webhook signups for this customer in a short window, against this customer's own usual rate.
+        A webhook has no IP, so a farm that reaches it through a visitor-facing route shows nowhere else; the only thing it cannot
+        hide is the volume. Fires from WEBHOOK_BURST_FLOOR signups in 10 minutes AND WEBHOOK_BURST_FACTOR times the usual number
+        of signups per 10 minutes (the day before the last 3 hours, so a spike does not raise its own bar at once). The usual rate
+        is unknown for a customer past the store's per-key limit, and then the signal stays silent."""
+        n = st.count("webhook:all", WEBHOOK_BURST_WINDOW, now) + 1
+        if n < WEBHOOK_BURST_FLOOR:
+            return None
+        known = st.count("webhook:all", WEBHOOK_BURST_BASE + WEBHOOK_BURST_QUIET, now) - st.count("webhook:all", WEBHOOK_BURST_QUIET, now)
+        if known >= WEBHOOK_BURST_MAX_KNOWN:
+            return None
+        usual = known / (WEBHOOK_BURST_BASE / WEBHOOK_BURST_WINDOW)
+        if n < WEBHOOK_BURST_FACTOR * usual:
+            return None
+        return S.Signal("webhook_burst", WEBHOOK_BURST_SCORE,
+                        "many webhook signups for this customer in 10 minutes, far above its usual rate")
+
     def _check(self, signup: Signup, record: bool) -> Decision:
-        if signup.context == SERVER_WEBHOOK and (signup.ip is not None or signup.user_agent is not None):
-            signup = replace(signup, ip=None, user_agent=None)  # the sender's address and agent are the provider's, not the visitor's
+        warns = context_warnings(signup)
+        if warns:  # a visitor-facing route sent the webhook context by mistake: ignore it, every signal applies
+            signup = replace(signup, context=None)
+        webhook = signup.context == SERVER_WEBHOOK
         try:
             now = float(signup.ts) if signup.ts is not None else self.clock()
         except (TypeError, ValueError, OverflowError):
@@ -511,7 +556,7 @@ class Guard:
         owner_ids = set()  # identity of the built-in owner_after_aliases signal, so a custom one cannot force review
         found: List[Optional[S.Signal]] = [
             S.invalid_email(norm, signup.email), S.disposable_email(norm, self.disposable),
-            None if signup.context == SERVER_WEBHOOK else S.headless_agent(signup.user_agent),
+            None if webhook else S.headless_agent(signup.user_agent),
             L.lookalike_signal(norm, signup.email), L.obfuscation_signal(signup.email)]
 
         net_tok = self._blind(net) if net else None
@@ -574,6 +619,11 @@ class Guard:
                     continue
                 soft_ids.add(id(ds))  # weak on their own: a real company with an odd name must never block on them
                 crowd_ids.add(id(ds))
+        burst_sig = self._webhook_burst(st, now) if webhook else None
+        if burst_sig is not None:
+            found.append(burst_sig)
+            soft_ids.add(id(burst_sig))  # one customer's busy ten minutes: it costs credit, never a block by itself
+            # not a crowd signal: a verified email is free for a farm with real inboxes, so the way back is a phone or card
         builtin_ids = {id(s) for s in found if s is not None}  # custom signals are never treated as crowd noise
         for fn in self.extra_signals:
             try:
@@ -652,6 +702,13 @@ class Guard:
                     own_keep *= 1.0 - max(0.0, min(1.0, s.score if isinstance(s.score, (int, float)) and not math.isnan(s.score) else 0.0))
             if 1.0 - own_keep < self.block_at:
                 action = REVIEW  # evidence from outside (advisory_signals) never produces a block that your own signals would not
+        if action == BLOCK and burst_sig is not None and burst_sig.score > 0:
+            rest = 1.0
+            for s in sigs:
+                if s is not burst_sig:
+                    rest *= 1.0 - max(0.0, min(1.0, s.score if isinstance(s.score, (int, float)) and not math.isnan(s.score) else 0.0))
+            if 1.0 - rest < self.block_at:
+                action = REVIEW  # webhook_burst can tip a review (with another signal), never a block the other signals would not make
         if action == BLOCK and firing and all(_is_soft(s, soft_ids) for s in firing):
             action = REVIEW  # a shared device and a busy network look like a household or a campus: never a block alone
         if action == REVIEW and firing and all(s.name == "domain_burst" and id(s) in builtin_ids for s in firing):
@@ -667,7 +724,7 @@ class Guard:
             crowd_ids.add(id(cap_sig))
             action = REVIEW
         sigs.sort(key=lambda s: -s.score)
-        decision = Decision(action, score, [s.reason for s in sigs], sigs, self.credit_fractions[action])
+        decision = Decision(action, score, [s.reason for s in sigs], sigs, self.credit_fractions[action], warnings=warns)
         if shared_ip_review and action == REVIEW and not verified and decision.credit_fraction > 0:
             # a check with a way back, not a block: no credit until a phone or card is verified (earn_back asks for it)
             decision.credit_fraction, decision.limit = 0.0, "shared address: verify a phone or card to unlock"
@@ -708,6 +765,8 @@ class Guard:
                 st.add(f"netbad:{net_tok}", ts=now)  # a telltale from this network: it weighs against its reputation (_net_trust)
             if ip and dev:
                 st.add(f"ipdev:{ip}", dev, ts=now)
+            if webhook:
+                st.add("webhook:all", ts=now)
             if net:
                 st.add(f"net:{net}", ts=now)
                 if action == ALLOW:  # a full grant (the pre-shadow action): what the daily cap counts

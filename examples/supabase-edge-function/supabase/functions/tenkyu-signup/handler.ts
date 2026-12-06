@@ -671,11 +671,11 @@ export function checkedTenkyuUrl(raw: string): string {
   try {
     url = new URL(raw);
   } catch {
-    throw new Error("tenkyu-signup: TENKYU_URL is not a valid URL (it must be https)");
+    throw new Error("tenkyu-signup: TENKYU_BASE_URL is not a valid URL (it must be https)");
   }
   const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
-    throw new Error("tenkyu-signup: TENKYU_URL must use https (http is allowed only for localhost, 127.0.0.1 and [::1])");
+    throw new Error("tenkyu-signup: TENKYU_BASE_URL must use https (http is allowed only for localhost, 127.0.0.1 and [::1])");
   }
   return raw;
 }

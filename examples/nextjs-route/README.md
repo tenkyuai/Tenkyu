@@ -4,39 +4,65 @@ Minimal App Router routes that call Tenkyu when a user signs up. For a Vercel-re
 
 ## 5-minute quickstart (Clerk)
 
-You need a Next.js App Router project, a Tenkyu **test key** (`tk_test_...`: the dashboard's **Keys** page, or ask whoever runs your Tenkyu account) and a Clerk webhook endpoint (or none: step 4 fakes one).
+You need a Next.js App Router project (Node 20.6 or newer: step 4 uses `node --env-file`), a Tenkyu **test key** (`tk_test_...`: the dashboard's **Keys** page, or ask whoever runs your Tenkyu account) and a Clerk webhook endpoint (or none: step 4 fakes one).
 
 1. **Install** (1 min). The client is not on npm yet: build it once, then install the tarball (exact steps, tested: [`clients/js/README.md`](../../clients/js/README.md#install)). Then `npm install svix` (any 1.x or 2.x).
    ```bash
    cd /path/to/tenkyu/clients/js && npm install && npm pack          # writes tenkyu-0.1.0.tgz
    cd /your/app && npm install svix /path/to/tenkyu/clients/js/tenkyu-0.1.0.tgz
    ```
-2. **Env** (1 min), in `.env.local`. Server only: never prefix these with `NEXT_PUBLIC_`.
+2. **Env** (1 min), in `.env.local` at your project root. Server only: never prefix these with `NEXT_PUBLIC_`.
    ```
    TENKYU_API_KEY=tk_test_...
-   CLERK_WEBHOOK_SECRET=whsec_...        # Clerk dashboard, your endpoint, Signing Secret (any whsec_ value for a local test)
-   SIGNUP_CREDITS=100                    # your free credits per signup
+   CLERK_WEBHOOK_SECRET=whsec_...        # Clerk dashboard, your endpoint, Signing Secret. For a local test: see the note below
+   SIGNUP_CREDITS=100                    # your free credits per signup: your own number, in your own unit
    TENKYU_BASE_URL=http://127.0.0.1:8080 # optional: another Tenkyu host. Unset = https://api.tenkyu.dev
    ```
-3. **Copy two files** (1 min): `lib-tenkyu.ts` next to your app code and `app/api/webhooks/clerk/route.ts` (fix the import path in the route), then put your database write in `saveCredits()` in `lib-tenkyu.ts`. In the Clerk dashboard subscribe the endpoint to `user.created`.
-4. **First check, without Clerk** (2 min). `test/simulate-clerk.mjs` signs a `user.created` event the way Svix does (`new Webhook(secret).sign(msgId, new Date(), body)`) and POSTs it to your running route:
+   **A local test secret must be `whsec_` followed by base64**, because Svix decodes everything after `whsec_` as base64. Make one:
    ```bash
-   npm run dev
+   node -e "console.log('whsec_' + require('crypto').randomBytes(24).toString('base64'))"
+   ```
+   Put the same value in `.env.local` (the route and `test/simulate-clerk.mjs` both read it). In production use the one Clerk shows you.
+3. **Copy two files** (1 min). Where they go matters, because the route imports the other file by a relative path:
+   ```
+   your-app/
+     lib-tenkyu.ts                                  <- from this folder: in the folder that CONTAINS app/ (project root, or src/ if you use one)
+     app/api/webhooks/clerk/route.ts                <- from this folder's app/api/webhooks/clerk/route.ts
+   ```
+   With those two locations the route's import, `from "../../../../lib-tenkyu"`, is already right: four levels up from `route.ts` is the folder that holds `app/`. Put them somewhere else (or use a `@/` alias) and change that one import line. Then put your database write in `saveCredits()` in `lib-tenkyu.ts`. In the Clerk dashboard subscribe the endpoint to `user.created`.
+4. **First check, without Clerk** (2 min). `test/simulate-clerk.mjs` (copy it into your app as `test/simulate-clerk.mjs`) signs a `user.created` event the way Svix does (`new Webhook(secret).sign(msgId, new Date(), body)`) and POSTs it to your running route. `--env-file` needs Node 20.6+:
+   ```bash
+   npm run dev           # your app's own dev script: this example's package.json has one ("next dev")
    node --env-file=.env.local test/simulate-clerk.mjs http://localhost:3000/api/webhooks/clerk     # prints: 200 {"ok":true,"credits":100}
    node --env-file=.env.local test/simulate-clerk.mjs --direct                                     # no Next.js: the same verify + check, prints the decision
    ```
-   `credits` is `Math.round(SIGNUP_CREDITS * credit_fraction)`. On a new customer's preset (`default`) an honest `allow` is the full 100; on the opt-in `ai` preset it is 50 ([what each action gives](../../docs/api.md#what-allow-review-and-block-give)). The route sends `context: "server_webhook"`: a webhook has no visitor user agent or IP, and without that field the missing user agent counts against every signup.
+   `credits` is `Math.round(SIGNUP_CREDITS * credit_fraction)`; on a new customer's preset (`default`) an honest `allow` gives the full grant ([what each action gives](../../docs/api.md#what-allow-review-and-block-give)). The unit of `SIGNUP_CREDITS` is yours: Tenkyu only answers a fraction ([the credit unit](../../docs/api.md#what-allow-review-and-block-give)). The route sends `context: "server_webhook"` because a webhook has no visitor user agent or IP; without it every signup would get the weak reason `no user agent sent`. **That context is only for provider-to-server webhooks like this route: never send it on a route a visitor calls** (if you do, Tenkyu ignores it and answers `warnings: ["context_ignored_ip_or_ua_present"]`).
+5. **Know when Tenkyu is not answering** (1 min). If Tenkyu cannot be reached (a wrong `TENKYU_BASE_URL` looks exactly like an outage), signup still works: `check()` returns `decision.degraded === true` with a reduced grant (default 25%), so the first symptom of a typo is a smaller grant, not an error. The client logs `Tenkyu unreachable or failing (...) at https://host` once a minute, and the route logs `decision.degraded` too. If your test prints a quarter of `SIGNUP_CREDITS`, read the log line and check `TENKYU_BASE_URL` first.
 
-That is the integration. Everything below is detail; parts marked **Ginga only** are for the Ginga plan and Free and Kyu skip them.
+That is the integration. Everything below is detail.
 
 ## Files
 
 - `app/api/webhooks/clerk/route.ts`: Clerk `user.created`, verified with Svix (works with svix 1.x and 2.x).
 - `app/api/webhooks/supabase/route.ts`: Supabase database webhook, verified with a shared secret header.
-- `lib-tenkyu.ts`: one server-side client instance (reads `TENKYU_BASE_URL`) and the `saveCredits()` stub for your database. Place it wherever fits your project and fix the import paths.
+- `lib-tenkyu.ts`: one server-side client instance (reads `TENKYU_BASE_URL`) and the `saveCredits()` stub for your database. Goes in the folder that holds `app/` (step 3).
 - `test/simulate-clerk.mjs`: a signed fake Clerk event, to test the route locally.
 
-Credits granted = `Math.round(GRANT * grantFraction(decision))`, which is `credit_fraction` except on the Ginga plan (see "Ginga only: slow credit release (drip)"). If Tenkyu is unreachable the client fails open with a reduced grant (`failOpenCreditFraction`, default 0.25, `decision.degraded === true`), so signup never breaks and an outage is not a free-credit window. A 403, a 401 that is not Tenkyu's bad-key answer, or an HTML page (something in front of Tenkyu) makes `check()` throw `TenkyuError` with `code: "refused"`: both routes catch it, log it and grant 0, because failing open would turn a block into a free grant. Tenkyu's own bad-key 401 is logged by the client (`Tenkyu API key rejected: check TENKYU_API_KEY`) and gets the reduced grant: alert on that line. For a fuller recipe see `examples/vercel-nextjs/`.
+Credits granted = `Math.round(GRANT * grantFraction(decision))`. If Tenkyu is unreachable the client fails open with a reduced grant (`failOpenCreditFraction`, default 0.25, `decision.degraded === true`), so signup never breaks and an outage is not a free-credit window. A 403, a 401 that is not Tenkyu's bad-key answer, or an HTML page (something in front of Tenkyu) makes `check()` throw `TenkyuError` with `code: "refused"`: both routes catch it, log it and grant 0, because failing open would turn a block into a free grant. Tenkyu's own bad-key 401 is logged by the client (`Tenkyu API key rejected: check TENKYU_API_KEY`) and gets the reduced grant: alert on that line. For a fuller recipe see `examples/vercel-nextjs/`.
+
+## Environment variables (server only)
+
+| Name | Purpose |
+| --- | --- |
+| `TENKYU_API_KEY` | `tk_live_...` or `tk_test_...` key |
+| `SIGNUP_CREDITS` | Base grant, default 100 |
+| `TENKYU_BASE_URL` | Optional: another Tenkyu host (https, or http for localhost). Unset = `https://api.tenkyu.dev` |
+| `CLERK_WEBHOOK_SECRET` | Svix signing secret (`whsec_...`) from the Clerk dashboard |
+| `CRON_SECRET` | Ginga drip only: the bearer secret your scheduler sends to the release route |
+| `SUPABASE_WEBHOOK_SECRET` | Random string you also set as the `x-webhook-secret` header on the webhook |
+
+No secrets go to the browser. Do not prefix any of these with `NEXT_PUBLIC_`, and never call Tenkyu from client components: the API key would ship in your bundle. Browsers only send the email and a device id to your own route.
+
 
 ## Ginga only: slow credit release (drip)
 
@@ -55,19 +81,6 @@ Credits granted = `Math.round(GRANT * grantFraction(decision))`, which is `credi
    Schedule it hourly (Vercel Cron with `CRON_SECRET`, or any cron). Each run sends running totals to `/v1/activity` (a user at most once a day), adds what Tenkyu releases (`released_total`, so a lost response is made up), and for a review whose `earnBackRequires` is `"email"` calls `/v1/earn-back` once the user's email is confirmed (Clerk: `email_addresses[].verification.status === "verified"`; check it from your own server-side Clerk lookup, never from a browser claim) and grants `extra_credit_fraction` once. A `"phone_or_card"` requirement needs a phone or card your own server verified (`tenkyu.earnBack(requestId, "phone_verified", { phone })`).
 
 Release is slow on purpose and follows real use; do not promise users a date, and do not publish or guess limits. Untested against a real Clerk, Vercel Cron or a live Ginga account: the logic is tested with fakes in `../vercel-nextjs/test/drip_test.ts`, and these two routes are only type-checked. Try one sign-up and one report with a `tk_test_` key of a Ginga (or trial) account first.
-
-## Environment variables (server only)
-
-| Name | Purpose |
-| --- | --- |
-| `TENKYU_API_KEY` | `tk_live_...` or `tk_test_...` key |
-| `SIGNUP_CREDITS` | Base grant, default 100 |
-| `TENKYU_BASE_URL` | Optional: another Tenkyu host (https, or http for localhost). Unset = `https://api.tenkyu.dev` |
-| `CLERK_WEBHOOK_SECRET` | Svix signing secret (`whsec_...`) from the Clerk dashboard |
-| `CRON_SECRET` | Ginga drip only: the bearer secret your scheduler sends to the release route |
-| `SUPABASE_WEBHOOK_SECRET` | Random string you also set as the `x-webhook-secret` header on the webhook |
-
-No secrets go to the browser. Do not prefix any of these with `NEXT_PUBLIC_`, and never call Tenkyu from client components: the API key would ship in your bundle. Browsers only send the email and a device id to your own route.
 
 `x-forwarded-for` is only trustworthy behind Vercel (or another proxy you control). Elsewhere a client can forge it.
 

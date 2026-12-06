@@ -12,7 +12,8 @@ What this does with each delivery:
   5. Answers 200 only once the grant is saved. Any crash before that is a 500, and Clerk retries.
 
 Webhooks carry no IP address, user agent or device id. Only the email signals (and phone/OAuth links) work here:
-signup_from_clerk() marks the Signup context="server_webhook", so the missing user agent is not counted against the user.
+signup_from_clerk() marks the Signup context="server_webhook", so the missing user agent and IP are not scored. That context is only
+for provider-to-server webhooks like this one; never set it on a route a visitor calls.
 For IP and device signals, call Guard from your own signup endpoint instead (examples/fastapi_app.py).
 To score with the hosted API instead of the local Guard, see examples/fastapi-hosted/README.md ("Clerk or another webhook").
 """

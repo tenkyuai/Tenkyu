@@ -439,3 +439,44 @@ test('context "server_webhook" is sent as given, and nothing is added when it is
   await make(f).check({ email: "a@b.co" });
   assert.equal("context" in JSON.parse(f.calls[1].init.body), false);
 });
+
+test("a degraded fail-open decision is logged once a minute, naming the host and TENKYU_BASE_URL, never the key or the signup", async () => {
+  const realNow = Date.now;
+  let clock = 5_000_000;
+  Date.now = () => clock;
+  try {
+    for (const f of [
+      fakeFetch(() => { throw new Error("ENOTFOUND wrong-host"); }),
+      fakeFetch(() => reply(500, { error: { code: "server_error", message: "x" } })),
+      fakeFetch(() => reply(200, { ...DECISION, degraded: true })),
+    ]) {
+      const logged = [];
+      const client = make(f, { logger: { error: (m) => logged.push(m) } });
+      for (let i = 0; i < 4; i++) assert.equal((await client.check({ email: "secret.person@gmail.com" })).degraded, true);
+      assert.equal(logged.length, 1, "throttled");
+      assert.match(logged[0], /^Tenkyu unreachable or failing \(\w+\) at https:\/\/x\.test: /);
+      assert.match(logged[0], /TENKYU_BASE_URL/);
+      assert.ok(!logged[0].includes(KEY) && !logged[0].includes("secret.person") && !logged[0].includes("/v1/check"));
+      clock += 61_000;
+      await client.check({ email: "a@b.co" });
+      assert.equal(logged.length, 2, "again a minute later");
+      clock += 61_000;
+    }
+    // a throwing logger never breaks check()
+    const bad = make(fakeFetch(() => { throw new Error("down"); }), { logger: { error() { throw new Error("sink down"); } } });
+    assert.equal((await bad.check({ ip: "1.2.3.4" })).degraded, true);
+    // a normal answer and a rejected key (which has its own log line) add no degraded line
+    const logged = [];
+    await make(fakeFetch(() => reply(200, DECISION)), { logger: { error: (m) => logged.push(m) } }).check({ ip: "1.2.3.4" });
+    await make(fakeFetch(() => reply(401, BAD_KEY)), { logger: { error: (m) => logged.push(m) } }).check({ ip: "1.2.3.4" });
+    assert.deepEqual(logged, ["Tenkyu API key rejected: check TENKYU_API_KEY"]);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("a response's warnings array is passed through", async () => {
+  const w = { ...DECISION, warnings: ["context_ignored_ip_or_ua_present"] };
+  const d = await make(fakeFetch(() => reply(200, w))).check({ email: "a@b.co", ip: "1.2.3.4", context: "server_webhook" });
+  assert.deepEqual(d.warnings, ["context_ignored_ip_or_ua_present"]);
+});

@@ -87,7 +87,12 @@ export interface SignupCheck {
    * Where this signup comes from. Omit it (or `"browser"`) for a signup your own route saw, with the visitor's `ip` and
    * `user_agent`. Use `"server_webhook"` for an auth provider's webhook (Clerk `user.created`, a Supabase auth webhook): there
    * is no visitor user agent or IP by design, so Tenkyu does not count their absence against the signup (no `no_user_agent`,
-   * no IP signals; every other signal still applies). Any `ip` or `user_agent` sent with it is ignored.
+   * no IP signals; every other signal still applies, plus `webhook_burst`: many webhook signups for your account in 10
+   * minutes, far above its usual rate: alone only a reason, with one more signal it can tip a review, never a block).
+   *
+   * ONLY for provider-to-server webhooks. Never send it on a route a visitor calls. If the request also carries an `ip` or
+   * `user_agent`, Tenkyu ignores the context, scores a normal signup and answers with
+   * `warnings: ["context_ignored_ip_or_ua_present"]`.
    */
   context?: "browser" | "server_webhook";
 }
@@ -123,6 +128,11 @@ export interface Decision {
    * report use through `activity()` to release the held rest. In shadow mode ignore it (the grant stays `credit_fraction`, which is 1).
    */
   drip?: Drip;
+  /**
+   * Problems with the request itself, present only when there is one. `"context_ignored_ip_or_ua_present"`: you sent
+   * `context: "server_webhook"` together with an `ip` or `user_agent`, so it was ignored and every signal applied. Fix the route.
+   */
+  warnings?: string[];
   /** Review only: the proof that releases the rest of the grant (see `earnBack`). */
   earn_back?: EarnBackRequirement;
   /** Shadow mode only: the `earn_back` the real (review) decision would have carried. */
@@ -194,6 +204,7 @@ export class TenkyuError extends Error {
 const DEFAULT_BASE_URL = "https://api.tenkyu.dev";
 const MAX_RETRY_AFTER_MS = 2000;
 const KEY_REJECTED_LOG_INTERVAL_MS = 60_000;
+const DEGRADED_LOG_INTERVAL_MS = 60_000;
 /** Logged when Tenkyu answers 401/403. Fixed text: it never contains the key. */
 export const API_KEY_REJECTED_MESSAGE = "Tenkyu API key rejected: check TENKYU_API_KEY";
 /** Default for `failOpenCreditFraction`: a degraded decision grants a quarter of the base grant. */
@@ -252,6 +263,7 @@ export class Tenkyu {
   readonly #fetch: typeof fetch;
   readonly #logger: { error(message: string): void };
   #keyRejectedLoggedAt = Number.NEGATIVE_INFINITY;
+  #degradedLoggedAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: TenkyuOptions) {
     if (!options || typeof options.apiKey !== "string" || options.apiKey === "") {
@@ -276,7 +288,10 @@ export class Tenkyu {
     try {
       return this.#capDegraded(parseDecision(await this.#request("POST", "/v1/check", signup)));
     } catch (err) {
-      if (this.#failOpen && isRetryable(err)) return degradedDecision(this.#failOpenCreditFraction);
+      if (this.#failOpen && isRetryable(err)) {
+        this.#logDegraded(err instanceof TenkyuError ? err.code : "error");
+        return degradedDecision(this.#failOpenCreditFraction);
+      }
       // A bad or expired key is OUR misconfiguration, not the user's fault: grant the small fail-open share
       // instead of nothing, and tell the developer (#request already logged it).
       if (this.#failOpen && isKeyRejected(err)) {
@@ -292,6 +307,7 @@ export class Tenkyu {
    */
   #capDegraded(d: Decision): Decision {
     if (d.degraded !== true) return d;
+    this.#logDegraded("degraded_by_server");
     return { ...d, credit_fraction: Math.min(d.credit_fraction, this.#failOpenCreditFraction) };
   }
 
@@ -359,6 +375,25 @@ export class Tenkyu {
     // Only Tenkyu's own "bad key" answer is logged as a key problem. A gateway's 403 is not.
     if (isKeyRejected(err)) this.#logKeyRejected();
     throw err;
+  }
+
+  /**
+   * A degraded answer looks like a normal `allow` with a smaller grant, so a wrong base URL, a firewall or an outage would
+   * otherwise go unnoticed. One line, at most once per minute per client; it names the code, the host and `TENKYU_BASE_URL`,
+   * never the key, the path or anything from the signup.
+   */
+  #logDegraded(code: string): void {
+    const t = Date.now();
+    if (t - this.#degradedLoggedAt < DEGRADED_LOG_INTERVAL_MS) return;
+    this.#degradedLoggedAt = t;
+    try {
+      this.#logger.error(
+        `Tenkyu unreachable or failing (${code}) at ${new URL(this.#baseUrl).origin}: signups are let through with a reduced grant ` +
+          `(decision.degraded is true). If this is unexpected, check TENKYU_BASE_URL and your network.`,
+      );
+    } catch {
+      // a broken logger must not break sign-up
+    }
   }
 
   /** One clear server-side error, at most once per minute per client, so a bad key is noticed but not spammed. */

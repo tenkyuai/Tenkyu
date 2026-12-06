@@ -30,7 +30,7 @@ const BAD_KEY_BODY = '{"error":{"code":"unauthorized","message":"missing or inva
 export function checkedBaseUrl(raw: string): string {
   const url = new URL(raw);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("TENKYU_URL must be https (http only for localhost)");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("TENKYU_BASE_URL must be https (http only for localhost)");
   return url.origin;
 }
 

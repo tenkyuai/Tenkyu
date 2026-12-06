@@ -24,6 +24,7 @@ One line each. Scores are 0 to 1. The README table has the thresholds.
 - `automation_agent`, `no_user_agent`: scripted or missing user agent.
 - `invalid_email`: a malformed address (blocked).
 - `network_burst`, `network_day`: volume from one /24 (IPv6 /48). Soft; counted mostly next to another signal.
+- `webhook_burst` (0.2): only on the `server_webhook` path (provider-to-server webhooks, never a route a visitor calls): 15+ webhook signups for one customer in 10 minutes and 8 times its usual rate. Customer-wide. Below the review threshold: alone it only adds the reason (allow, full credit); with one more signal it can tip a review with a phone or card way back. Never a block.
 - `lookalike_domain` (0.75): a domain that imitates a big provider (Cyrillic or Greek letters, `0` for `o`, one typo, `gmail.con`, `gmailc.om`). Flagged, not merged with the real address.
 - `mixed_script_email` (0.50): Latin letters mixed with Cyrillic or Greek in the name.
 - `obfuscated_email`: invisible characters between Latin letters (0.75), fullwidth letters (0.6), other invisible or fullwidth characters (0.3), made-up subdomain of a known provider (0.6).

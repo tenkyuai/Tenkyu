@@ -824,13 +824,13 @@ Deno.test("password over 72 UTF-8 bytes is weak_password (bcrypt truncates it); 
   assert.equal((await t.handler(post({ ...valid, email: "b@gmail.com", password: "é".repeat(36) }))).status, 200);
 });
 
-Deno.test("production without waitUntil refuses to start unless allowInlineScoring; an http TENKYU_URL is refused except localhost", () => {
+Deno.test("production without waitUntil refuses to start unless allowInlineScoring; an http TENKYU_BASE_URL is refused except localhost", () => {
   assert.throws(() => setup({ tenkyu: decision("allow", 1), deps: { production: true } }), /no EdgeRuntime.waitUntil/);
   assert.doesNotThrow(() => setup({ tenkyu: decision("allow", 1), deps: { production: true, allowInlineScoring: true } }));
   assert.doesNotThrow(() => setup({ tenkyu: decision("allow", 1), deps: { production: true, waitUntil: () => {} } }));
   assert.doesNotThrow(() => setup({ tenkyu: decision("allow", 1), deps: { production: false } }));
   for (const bad of ["http://api.tenkyu.dev", "ftp://x.test", "not a url", ""]) {
-    assert.throws(() => setup({ tenkyu: decision("allow", 1), cfg: { tenkyuUrl: bad } }), /TENKYU_URL/, bad);
+    assert.throws(() => setup({ tenkyu: decision("allow", 1), cfg: { tenkyuUrl: bad } }), /TENKYU_BASE_URL/, bad);
   }
   for (const ok of ["https://api.tenkyu.dev", "http://localhost:8080", "http://127.0.0.1:8000", "http://[::1]:8000"]) {
     assert.doesNotThrow(() => setup({ tenkyu: decision("allow", 1), cfg: { tenkyuUrl: ok } }), ok);

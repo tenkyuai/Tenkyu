@@ -21,7 +21,7 @@ def env(tmp_path, monkeypatch):
     testclient = pytest.importorskip("fastapi.testclient")  # needs httpx
     httpx = pytest.importorskip("httpx")
     monkeypatch.setenv("TENKYU_KEY", "tk_test_" + "x" * 43)
-    monkeypatch.setenv("TENKYU_URL", "https://tenkyu.test")
+    monkeypatch.setenv("TENKYU_BASE_URL", "https://tenkyu.test")
     monkeypatch.setenv("LOCAL_GUARD_DB", str(tmp_path / "local.db"))
     monkeypatch.setenv("GRANT", "500")
     spec = importlib.util.spec_from_file_location("hosted_example_app", APP)
@@ -100,3 +100,26 @@ def test_a_webhook_check_carries_the_context_and_a_stable_request_id(env):
     assert d["action"] == "allow"
     body = json.loads(seen[0].content)
     assert body == {"email": "maya@gmail.com", "context": "server_webhook", "links": None, "request_id": "clerk_user_1"}
+
+
+def _load_with(monkeypatch, tmp_path, **env_vars):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("TENKYU_KEY", "tk_test_" + "x" * 43)
+    monkeypatch.setenv("LOCAL_GUARD_DB", str(tmp_path / "local.db"))
+    for name in ("TENKYU_BASE_URL", "TENKYU_URL"):
+        monkeypatch.delenv(name, raising=False)
+    for k, v in env_vars.items():
+        monkeypatch.setenv(k, v)
+    spec = importlib.util.spec_from_file_location("hosted_example_app_url", APP)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_base_url_is_tenkyu_base_url_and_the_old_tenkyu_url_still_works(tmp_path, monkeypatch):
+    assert _load_with(monkeypatch, tmp_path).BASE_URL == "https://api.tenkyu.dev"
+    assert _load_with(monkeypatch, tmp_path, TENKYU_BASE_URL="http://127.0.0.1:8080").BASE_URL == "http://127.0.0.1:8080"
+    assert _load_with(monkeypatch, tmp_path, TENKYU_URL="http://127.0.0.1:8081").BASE_URL == "http://127.0.0.1:8081"  # deprecated alias
+    both = _load_with(monkeypatch, tmp_path, TENKYU_BASE_URL="http://127.0.0.1:1", TENKYU_URL="http://127.0.0.1:2")
+    assert both.BASE_URL == "http://127.0.0.1:1"  # the new name wins

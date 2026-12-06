@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
     console.error("TENKYU_API_KEY is not set: nothing is reported or released");
     return new Response(JSON.stringify({ error: "not_configured" }), { status: 503, headers: { "content-type": "application/json" } });
   }
-  const cfg = { db, fetch, apiKey, baseUrl: Deno.env.get("TENKYU_URL") ?? "https://api.tenkyu.dev", grant };
+  const cfg = { db, fetch, apiKey, baseUrl: Deno.env.get("TENKYU_BASE_URL") ?? Deno.env.get("TENKYU_URL") ?? "https://api.tenkyu.dev", grant };
   try {
     const activity = await flushActivity(cfg);
     const earnBack = await releaseEarnBacks(cfg, requestIdForUser);
