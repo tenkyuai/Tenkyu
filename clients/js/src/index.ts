@@ -266,10 +266,13 @@ export class Tenkyu {
   #degradedLoggedAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: TenkyuOptions) {
-    if (!options || typeof options.apiKey !== "string" || options.apiKey === "") {
-      throw new TenkyuError("unauthorized", 0, "Tenkyu: apiKey is required");
+    // Fail early and plainly: an empty key would send "Authorization: Bearer " and turn a typo in an environment variable
+    // into a 401 later. Surrounding whitespace (a trailing newline from a pasted secret) is dropped, never sent.
+    const apiKey = options && typeof options.apiKey === "string" ? options.apiKey.trim() : "";
+    if (apiKey === "") {
+      throw new TenkyuError("unauthorized", 0, "Tenkyu: apiKey is required (TENKYU_API_KEY is empty or not set)");
     }
-    this.#apiKey = options.apiKey;
+    this.#apiKey = apiKey;
     this.#baseUrl = checkedBaseUrl(options.baseUrl ?? envBaseUrl() ?? DEFAULT_BASE_URL);
     this.#timeoutMs = options.timeoutMs ?? 1500;
     this.#failOpen = options.failOpen ?? true;

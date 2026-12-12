@@ -1,6 +1,7 @@
 {
   "name": "tenkyu-nextjs-route-example",
   "private": true,
+  "//": "tenkyu is not on npm yet. 'file:../../clients/js' is right only inside a clone of github.com/tenkyuai/tenkyu; in your own app run 'npm install /path/to/tenkyu/clients/js/tenkyu-0.1.0.tgz' (after 'npm pack' in clients/js). See README.md.",
   "scripts": {
     "dev": "next dev",
     "build": "next build"

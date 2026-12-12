@@ -4,13 +4,14 @@ Minimal App Router routes that call Tenkyu when a user signs up. For a Vercel-re
 
 ## 5-minute quickstart (Clerk)
 
-You need a Next.js App Router project (Node 20.6 or newer: step 4 uses `node --env-file`), a Tenkyu **test key** (`tk_test_...`: the dashboard's **Keys** page, or ask whoever runs your Tenkyu account) and a Clerk webhook endpoint (or none: step 4 fakes one).
+You need a Next.js App Router project (Node 20.6 or newer: step 4 uses `node --env-file`), a Tenkyu **test key** (`tk_test_...`: once the hosted service is live, sign in with GitHub at the dashboard and press **Create test key** on the **Keys** page; before launch, keys come from Tenkyu directly) and a Clerk webhook endpoint (or none: step 4 fakes one).
 
-1. **Install** (1 min). The client is not on npm yet: build it once, then install the tarball (exact steps, tested: [`clients/js/README.md`](../../clients/js/README.md#install)). Then `npm install svix` (any 1.x or 2.x).
+1. **Install** (1 min). The client is not on npm yet, so `npm install tenkyu` does not work. Everything below starts from **a clone of github.com/tenkyuai/tenkyu** (`git clone https://github.com/tenkyuai/tenkyu`): build the client there once, then install the tarball into your own app (exact steps, tested: [`clients/js/README.md`](../../clients/js/README.md#install)). Then `npm install svix` (any 1.x or 2.x).
    ```bash
-   cd /path/to/tenkyu/clients/js && npm install && npm pack          # writes tenkyu-0.1.0.tgz
+   cd /path/to/tenkyu/clients/js && npm install && npm pack          # writes /path/to/tenkyu/clients/js/tenkyu-0.1.0.tgz
    cd /your/app && npm install svix /path/to/tenkyu/clients/js/tenkyu-0.1.0.tgz
    ```
+   This folder's own `package.json` says `"tenkyu": "file:../../clients/js"`: that path is right only while the folder stays inside the clone (`examples/nextjs-route`, two levels below `clients/js`). In your own app use the tarball path above, or `file:` plus the real relative path to the clone's `clients/js` (then run `npm install && npm run build` there first).
 2. **Env** (1 min), in `.env.local` at your project root. Server only: never prefix these with `NEXT_PUBLIC_`.
    ```
    TENKYU_API_KEY=tk_test_...
@@ -37,7 +38,12 @@ You need a Next.js App Router project (Node 20.6 or newer: step 4 uses `node --e
    node --env-file=.env.local test/simulate-clerk.mjs --direct                                     # no Next.js: the same verify + check, prints the decision
    ```
    `credits` is `Math.round(SIGNUP_CREDITS * credit_fraction)`; on a new customer's preset (`default`) an honest `allow` gives the full grant ([what each action gives](../../docs/api.md#what-allow-review-and-block-give)). The unit of `SIGNUP_CREDITS` is yours: Tenkyu only answers a fraction ([the credit unit](../../docs/api.md#what-allow-review-and-block-give)). The route sends `context: "server_webhook"` because a webhook has no visitor user agent or IP; without it every signup would get the weak reason `no user agent sent`. **That context is only for provider-to-server webhooks like this route: never send it on a route a visitor calls** (if you do, Tenkyu ignores it and answers `warnings: ["context_ignored_ip_or_ua_present"]`).
-5. **Know when Tenkyu is not answering** (1 min). If Tenkyu cannot be reached (a wrong `TENKYU_BASE_URL` looks exactly like an outage), signup still works: `check()` returns `decision.degraded === true` with a reduced grant (default 25%), so the first symptom of a typo is a smaller grant, not an error. The client logs `Tenkyu unreachable or failing (...) at https://host` once a minute, and the route logs `decision.degraded` too. If your test prints a quarter of `SIGNUP_CREDITS`, read the log line and check `TENKYU_BASE_URL` first.
+5. **Know when Tenkyu is not answering** (1 min). Signup keeps working when Tenkyu gives no real answer: `check()` returns `decision.degraded === true` with a reduced grant (default 25%), so the first symptom of a typo is a smaller grant, not an error. Three causes look alike in the credits and have different log lines, so read the line before you change anything:
+   - `Tenkyu API key rejected: check TENKYU_API_KEY` (and the route's `tenkyu rejected the API key (401)`): Tenkyu answered 401. The key is wrong, revoked or has a stray quote or space. Fix `TENKYU_API_KEY`.
+   - `TENKYU_API_KEY is empty or not set`: the variable is missing in the process that runs the route (`.env.local` is read at `next dev` start; restart it). No request is sent. The route does not crash: `lib-tenkyu.ts` builds the client on first use.
+   - `Tenkyu unreachable or failing (...) at https://host` (and `tenkyu degraded decision: Tenkyu did not answer`): a wrong `TENKYU_BASE_URL`, a firewall or an outage. Fix `TENKYU_BASE_URL`.
+
+   If your test prints a quarter of `SIGNUP_CREDITS`, find which of the three lines is in the log. `test/simulate-clerk.mjs --direct` prints the same distinction.
 
 That is the integration. Everything below is detail.
 
@@ -45,7 +51,7 @@ That is the integration. Everything below is detail.
 
 - `app/api/webhooks/clerk/route.ts`: Clerk `user.created`, verified with Svix (works with svix 1.x and 2.x).
 - `app/api/webhooks/supabase/route.ts`: Supabase database webhook, verified with a shared secret header.
-- `lib-tenkyu.ts`: one server-side client instance (reads `TENKYU_BASE_URL`) and the `saveCredits()` stub for your database. Goes in the folder that holds `app/` (step 3).
+- `lib-tenkyu.ts`: one server-side client, built on first use (`getTenkyu()`, `checkSignup()`; reads `TENKYU_API_KEY` and `TENKYU_BASE_URL`) and the `saveCredits()` stub for your database. Goes in the folder that holds `app/` (step 3).
 - `test/simulate-clerk.mjs`: a signed fake Clerk event, to test the route locally.
 
 Credits granted = `Math.round(GRANT * grantFraction(decision))`. If Tenkyu is unreachable the client fails open with a reduced grant (`failOpenCreditFraction`, default 0.25, `decision.degraded === true`), so signup never breaks and an outage is not a free-credit window. A 403, a 401 that is not Tenkyu's bad-key answer, or an HTML page (something in front of Tenkyu) makes `check()` throw `TenkyuError` with `code: "refused"`: both routes catch it, log it and grant 0, because failing open would turn a block into a free grant. Tenkyu's own bad-key 401 is logged by the client (`Tenkyu API key rejected: check TENKYU_API_KEY`) and gets the reduced grant: alert on that line. For a fuller recipe see `examples/vercel-nextjs/`.
@@ -74,9 +80,10 @@ No secrets go to the browser. Do not prefix any of these with `NEXT_PUBLIC_`, an
    ```ts
    import { runDrip } from "./lib/drip";
    import { dripStore } from "./lib/app-drip";
-   import { tenkyu } from "./lib-tenkyu";
+   import { getTenkyu } from "./lib-tenkyu";                 // null (and a log line) when TENKYU_API_KEY is empty
    // Clerk: the check's request_id was `clerk_<user id>`. Direct signup: whatever you sent (the default is sha256 of the user id).
-   await runDrip({ tenkyu, store: dripStore, requestIdFor: async (userId) => `clerk_${userId}` });
+   const tenkyu = getTenkyu();
+   if (tenkyu) await runDrip({ tenkyu, store: dripStore, requestIdFor: async (userId) => `clerk_${userId}` });
    ```
    Schedule it hourly (Vercel Cron with `CRON_SECRET`, or any cron). Each run sends running totals to `/v1/activity` (a user at most once a day), adds what Tenkyu releases (`released_total`, so a lost response is made up), and for a review whose `earnBackRequires` is `"email"` calls `/v1/earn-back` once the user's email is confirmed (Clerk: `email_addresses[].verification.status === "verified"`; check it from your own server-side Clerk lookup, never from a browser claim) and grants `extra_credit_fraction` once. A `"phone_or_card"` requirement needs a phone or card your own server verified (`tenkyu.earnBack(requestId, "phone_verified", { phone })`).
 

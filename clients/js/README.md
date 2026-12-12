@@ -48,7 +48,9 @@ if (d.shadow) console.log("tenkyu shadow", d.id, d.would_action, d.would_credit_
 
 `shadow`, `would_action` and `would_credit_fraction` are optional on the `Decision` type. The client keeps each only if it has the right type (`shadow` is `true`, `would_action` is `allow|review|block`, `would_credit_fraction` is a number from 0 to 1), so a malformed one never reaches your code. Once shadow mode ends they are absent and `action` and `credit_fraction` are the real ones.
 
-Options: `apiKey`, `baseUrl` (default: the `TENKYU_BASE_URL` environment variable when set, else `https://api.tenkyu.dev`; must be `https`, plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`, otherwise the constructor throws: the bearer key must not travel in clear text), `timeoutMs` (1500, one overall deadline per call), `failOpen` (true), `failOpenCreditFraction` (0.25), `logger` (default `console`; only receives the key-rejected message below).
+An empty or missing `apiKey` throws `TenkyuError` ("Tenkyu: apiKey is required (TENKYU_API_KEY is empty or not set)") from the constructor, before any request, so an empty `Bearer` header is never sent. That happens wherever you construct the client: if you build it at module load, a missing environment variable crashes the whole route module. Build it on first use instead, as [`examples/nextjs-route/lib-tenkyu.ts`](../../examples/nextjs-route/lib-tenkyu.ts) does.
+
+Options: `apiKey` (non-empty; surrounding whitespace is trimmed), `baseUrl (default: the `TENKYU_BASE_URL` environment variable when set, else `https://api.tenkyu.dev`; must be `https`, plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`, otherwise the constructor throws: the bearer key must not travel in clear text), `timeoutMs` (1500, one overall deadline per call), `failOpen` (true), `failOpenCreditFraction` (0.25), `logger` (default `console`; only receives the key-rejected message below).
 
 Behaviour:
 - Network error, timeout, 5xx or a second 429 with `failOpen` on: `check()` resolves `{action: "allow", credit_fraction: 0.25, degraded: true, reasons: ["tenkyu unreachable"]}`, so signup never breaks.

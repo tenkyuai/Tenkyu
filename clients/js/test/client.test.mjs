@@ -480,3 +480,33 @@ test("a response's warnings array is passed through", async () => {
   const d = await make(fakeFetch(() => reply(200, w))).check({ email: "a@b.co", ip: "1.2.3.4", context: "server_webhook" });
   assert.deepEqual(d.warnings, ["context_ignored_ip_or_ua_present"]);
 });
+
+test("an empty, blank or missing apiKey throws a clear error at construction and never sends a Bearer header", () => {
+  const f = fakeFetch(() => reply(200, DECISION));
+  for (const apiKey of ["", "   ", "\n", undefined, null, 42]) {
+    assert.throws(() => new Tenkyu({ apiKey, baseUrl: "https://x.test", fetch: f }),
+      (e) => e instanceof TenkyuError && /apiKey is required/.test(e.message) && /TENKYU_API_KEY is empty or not set/.test(e.message), String(apiKey));
+  }
+  assert.throws(() => new Tenkyu(undefined), /apiKey is required/);
+  assert.equal(f.calls.length, 0);
+});
+
+test("a key with a trailing newline is trimmed before it is sent", async () => {
+  const f = fakeFetch(() => reply(200, DECISION));
+  await make(f, { apiKey: KEY + "\n" }).check({ email: "a@b.co" });
+  assert.equal(f.calls[0].init.headers.authorization, `Bearer ${KEY}`);
+});
+
+test("a rejected key and an unreachable host are told apart in the logs", async () => {
+  const rejected = [], unreachable = [];
+  const r = await make(fakeFetch(() => reply(401, BAD_KEY)), { logger: { error: (m) => rejected.push(m) } }).check({ email: "a@b.co" });
+  assert.equal(r.degraded, true);
+  assert.deepEqual(r.reasons, ["tenkyu api key rejected"]);
+  assert.deepEqual(rejected, ["Tenkyu API key rejected: check TENKYU_API_KEY"]);
+  const u = await make(fakeFetch(() => { throw new TypeError("fetch failed"); }), { logger: { error: (m) => unreachable.push(m) } }).check({ email: "a@b.co" });
+  assert.deepEqual(u.reasons, ["tenkyu unreachable"]);
+  assert.equal(unreachable.length, 1);
+  assert.match(unreachable[0], /TENKYU_BASE_URL/);
+  assert.doesNotMatch(unreachable[0], /TENKYU_API_KEY/);
+  assert.doesNotMatch(rejected[0], /TENKYU_BASE_URL/);
+});

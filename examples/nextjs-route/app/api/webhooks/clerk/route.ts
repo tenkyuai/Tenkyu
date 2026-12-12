@@ -1,6 +1,6 @@
 import { Webhook } from "svix";
 import { grantFraction, TenkyuError } from "tenkyu";
-import { tenkyu, GRANT, saveCredits } from "../../../../lib-tenkyu";
+import { checkSignup, logIfDegraded, GRANT, saveCredits } from "../../../../lib-tenkyu";
 
 // Clerk "user.created" webhook, verified with Svix before anything else.
 export async function POST(req: Request) {
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
 
   let decision;
   try {
-    decision = await tenkyu.check({
+    decision = await checkSignup({
       email,
       request_id: `clerk_${event.data.id}`, // idempotent across webhook retries
       // A webhook has no visitor user agent or IP, by design: say so, or every signup gets the weak reason "no user agent sent".
@@ -42,9 +42,10 @@ export async function POST(req: Request) {
     console.error("tenkyu check failed, no credits granted:", err instanceof TenkyuError ? `${err.code} (${err.status})` : "unexpected error");
     return Response.json({ ok: true, credits: 0 }); // store 0 credits for event.data.id and flag it for a look
   }
-  // decision.degraded: Tenkyu was unreachable (a wrong TENKYU_BASE_URL looks exactly like an outage), so `credits` below is the
-  // reduced fail-open grant and decision.id is not usable. The client logs it once a minute; alert on it, or fix the URL.
-  if (decision.degraded) console.error("tenkyu degraded decision: reduced grant, check TENKYU_BASE_URL and Tenkyu's status");
+  // decision.degraded: Tenkyu did not give a real answer, so `credits` below is the reduced fail-open grant and decision.id is not
+  // usable. logIfDegraded says which setting to fix: TENKYU_API_KEY when the key was rejected (401) or is empty, TENKYU_BASE_URL
+  // when Tenkyu was unreachable (a wrong URL looks exactly like an outage). Alert on that line.
+  if (decision.degraded) logIfDegraded(decision);
   if (decision.warnings?.length) console.error("tenkyu warnings:", decision.warnings.join(",")); // e.g. context_ignored_ip_or_ua_present
   // Ginga plan: grantFraction() is `drip.now` (the rest is held until the drip release below), else credit_fraction.
   const credits = Math.round(GRANT * grantFraction(decision));
