@@ -9,7 +9,7 @@ from typing import List, Optional
 
 from . import __version__
 from .guard import ALLOW, BLOCK, REVIEW, Guard, Signup
-from .audit import SAMPLE_CSV, audit_csv, write_flagged
+from .audit import SAMPLES, audit_csv, actions_by_label, write_flagged
 from .decision_log import read_log, summarize
 from .evaluate import PRESETS, evaluate_csv, format_report
 from .shadow_report import format_shadow_report, shadow_report, write_template
@@ -117,11 +117,12 @@ def run_audit(args, out=None) -> int:
             return 2
         links[name.strip()] = col.strip()
     if args.sample:
-        args.csv = str(SAMPLE_CSV)
+        args.csv = str(SAMPLES[args.sample])
         if not args.grant:  # the demo should show the money; a real audit only prints $ when you give your own grant
             args.grant = 3.0
         if not args.json:  # --json output must stay pure JSON
-            print("Using the bundled sample (synthetic signups with known farms, not real users).", file=out)
+            print("Using the bundled sample (synthetic signups with known farms, not real users)." if args.sample == "farms" else
+                  "Using the bundled wave sample (all made up: 700 fakes on one normal-looking domain, 37 seconds apart, and 1,000 ordinary signups).", file=out)
     elif not args.csv:
         print("tenkyu: give a CSV file, or --sample to try it on bundled synthetic data", file=sys.stderr)
         return 2
@@ -136,6 +137,9 @@ def run_audit(args, out=None) -> int:
     s = res.summary(args.grant)
     if args.out:
         s["flagged_rows_written"] = write_flagged(args.csv, res, args.out)
+    truth = actions_by_label(args.csv, res) if args.sample == "wave" else None
+    if truth:
+        s["truth"] = truth
     if args.json:
         print(json.dumps(s, indent=2), file=out)
         return 0
@@ -143,6 +147,10 @@ def run_audit(args, out=None) -> int:
     for a in ("allow", "review", "block"):
         print(f"  {a:<7}{s[a]:>9,}", file=out)
     print(f"Flagged for review or block: {s['flagged_pct']}% (review is a softer check; some honest users land there)", file=out)
+    if truth:
+        print("This sample knows who is who (allow: full credit, review: a quarter of it until they verify, block: none):", file=out)
+        for kind, name in (("fakes", "fakes"), ("real", "ordinary signups")):
+            print(f"  {sum(truth[kind].values()):>5,} {name:<17}" + ", ".join(f"{n:,} {a}" for a, n in truth[kind].items()), file=out)
     if args.grant:
         print(f"Free credits these decisions would have withheld: ${s['usd_at_stake']:,.2f} at ${args.grant:g} per grant", file=out)
     if s["top_reasons"]:
@@ -222,7 +230,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dry-run", action="store_true", help="score without remembering the signup")
     s.add_argument("--json", action="store_true")
     a = sub.add_parser("audit", help="replay your own signup export (CSV) and count the farming")
-    a.add_argument("--sample", action="store_true", help="audit the bundled synthetic sample to see what the output looks like (uses an example $3 grant unless --grant is given)")
+    a.add_argument("--sample", nargs="?", const="farms", choices=tuple(SAMPLES), help="audit a bundled synthetic sample to see what the output looks like: \"--sample\" has several "
+                   "small farms, \"--sample wave\" has 700 accounts on one email domain in a day (uses an example $3 grant unless --grant is given)")
     a.add_argument("csv", nargs="?", help="CSV with an email column and a time column (created_at, timestamp, ...); ip, device_id, user_agent optional")
     a.add_argument("--link", action="append", metavar="NAME=COLUMN", help="treat a column as a link, e.g. card=card_fingerprint (repeatable)")
     a.add_argument("--grant", type=_grant, default=0.0, help="dollar value of one free grant: your own number (examples use $3)")

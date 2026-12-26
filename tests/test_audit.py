@@ -1,13 +1,15 @@
 """`tenkyu audit`: replaying a signup export must reproduce the benchmark and never print raw emails."""
 import csv
+import importlib.util
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from tenkyu.audit import audit_csv, parse_ts
+from tenkyu.audit import SAMPLES, audit_csv, parse_ts
 from tenkyu.cli import main
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "benchmarks"))
@@ -107,6 +109,38 @@ def test_sample_runs_and_readme_shows_its_real_output(capsys):
     assert "bundled sample" in out and "Audited 939 signups" in out
     readme = (Path(__file__).resolve().parent.parent / "README.md").read_text()
     assert "$ python -m tenkyu audit --sample --grant 3\n" + out in readme
+
+
+def test_wave_sample_runs_and_readme_shows_its_real_output(capsys, tmp_path):
+    out_csv = tmp_path / "flagged.csv"
+    assert main(["audit", "--sample", "wave"]) == 0
+    out = capsys.readouterr().out
+    assert re.search(r"700 fakes +200 allow, 500 review, 0 block\n +1,000 ordinary signups +934 allow, 34 review, 32 block\n", out)
+    readme = (Path(__file__).resolve().parent.parent / "README.md").read_text()
+    assert "$ python -m tenkyu audit --sample wave\n" + out in readme
+    assert main(["audit", "--sample", "wave", "--json", "--out", str(out_csv)]) == 0
+    s = json.loads(capsys.readouterr().out)
+    assert s["truth"] == {"fakes": {"allow": 200, "review": 500, "block": 0}, "real": {"allow": 934, "review": 34, "block": 32}}
+    kept = {i: d.credit_fraction for i, d in audit_csv(str(SAMPLES["wave"])).decisions}
+    rows = list(csv.DictReader(SAMPLES["wave"].open(encoding="utf-8")))
+    assert sum(kept[i] for i, r in enumerate(rows) if r["label"] == "farmer") == 325  # the README's 46% of 700
+    flagged = list(csv.DictReader(out_csv.open()))
+    real = [r for r in flagged if r["label"] == "real"]
+    assert sum("signups from this IP" in r["tenkyu_reason"] for r in real) == 34 and sum("already signed up" in r["tenkyu_reason"] for r in real) == 32
+
+
+def test_wave_sample_is_what_its_generator_writes():
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("wave_sample_gen", root / "benchmarks" / "wave_sample_gen.py")
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    want = [[at.strftime("%Y-%m-%dT%H:%M:%SZ"), *rest] for at, *rest in gen.rows()]
+    assert list(csv.reader(SAMPLES["wave"].open(encoding="utf-8")))[1:] == want
+
+
+def test_sample_takes_only_known_names(capsys):
+    with pytest.raises(SystemExit):
+        main(["audit", "--sample", "signups.csv"])
 
 
 def test_no_csv_and_no_sample_exits_2(capsys):

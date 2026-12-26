@@ -1,5 +1,5 @@
 """domain_wave: a farm that owns one normal-looking domain has as many inboxes as it likes, each with its own IP and device. Until
-2026-12-26 every one of them got a full grant (0 of 300 and 1 of 1,000 noticed in a replay of a wave a company described in public).
+2026-12-26 every one of them got a full grant (0 of 300 and 1 of 1,000 noticed in simulated waves).
 The other half of this file is the price: people who share a domain honestly."""
 import random
 import string
@@ -8,7 +8,7 @@ import pytest
 
 from tenkyu import ALLOW, BLOCK, REVIEW, Guard, Signup
 from tenkyu import domains as D
-from tenkyu.signals import normalize_email
+from tenkyu.signals import Signal, normalize_email
 
 T0, DAY = 1_800_000_000.0, 86400.0
 FIRST = "anna ben carla david emma finn grace hugo iris jack kira liam mona nils olga paul rosa sam tina uwe".split()
@@ -48,7 +48,7 @@ def guard():
 
 # --- the farm ----------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("address", ["{}@sunny.love", "{}@s{i}.sunnybrook.com"])
+@pytest.mark.parametrize("address", ["{}@maplehouse.io", "{}@s{i}.sunnybrook.com"])
 def test_a_wave_on_one_domain_gets_little(guard, address):
     out = sign_up(guard, [address.format(n, i=i) for i, n in enumerate(random_names(700))])
     assert sum(d.action == ALLOW for d in out) <= 120
@@ -72,14 +72,14 @@ def test_a_wave_written_with_real_names_is_capped_too(guard):
 
 
 def test_signups_without_an_ip_are_counted(guard):
-    out = [guard.check(Signup(email=f"{n}@sunny.love", ts=T0 + i * 60)) for i, n in enumerate(random_names(200))]
+    out = [guard.check(Signup(email=f"{n}@maplehouse.io", ts=T0 + i * 60)) for i, n in enumerate(random_names(200))]
     assert "domain_wave" in fired(out[-1])
 
 
 def test_a_wave_of_twelve_days_is_not_its_own_excuse(guard):
     """Longer than that it is let through: by numbers it is the same as a partner or a mail provider we do not know (below)."""
     for day in range(12):
-        out = sign_up(guard, [f"{n}@sunny.love" for n in random_names(300, seed=day)], start=T0 + day * DAY, seed=day)
+        out = sign_up(guard, [f"{n}@maplehouse.io" for n in random_names(300, seed=day)], start=T0 + day * DAY, seed=day)
     assert sum(d.action == ALLOW for d in out) <= 170
 
 
@@ -141,7 +141,7 @@ def test_a_broken_store_does_not_break_a_signup():
     class Broken:
         def values(self, *a):
             raise RuntimeError
-    assert D.domain_wave(Broken(), T0, "x9k2p3@sunny.love") == D.domain_wave(Broken(), T0, None) == (None, False)
+    assert D.domain_wave(Broken(), T0, "x9k2p3@maplehouse.io") == D.domain_wave(Broken(), T0, None) == (None, False)
 
 
 # --- found by the attack round of 2026-12-26 -----------------------------------------------------------------------------
@@ -154,8 +154,8 @@ def from_one_machine(guard, addresses, start, over=3600.0):
 def test_a_domain_cannot_be_warmed_up_with_signups_that_get_nothing(guard):
     """330 blocked signups a day from one machine for three days, then a week of nothing: all of the next 630 got a full grant."""
     for day in range(3):
-        from_one_machine(guard, [f"{n}@sunny.love" for n in random_names(330, seed=day)], T0 + day * DAY, over=0.8 * DAY)
-    out = sign_up(guard, [f"{n}@sunny.love" for n in random_names(630, seed=50)], start=T0 + 11 * DAY)
+        from_one_machine(guard, [f"{n}@maplehouse.io" for n in random_names(330, seed=day)], T0 + day * DAY, over=0.8 * DAY)
+    out = sign_up(guard, [f"{n}@maplehouse.io" for n in random_names(630, seed=50)], start=T0 + 11 * DAY)
     assert sum(d.action == ALLOW for d in out) <= 120
 
 
@@ -166,7 +166,7 @@ def test_made_up_addresses_at_a_rivals_domain_do_not_hurt_its_staff(guard, bad, 
 
 
 def test_a_school_ending_that_anybody_can_buy_is_no_excuse(guard):
-    assert sum(d.action == ALLOW for d in sign_up(guard, [f"{n}@sunny.edu.pl" for n in random_names(400)])) <= 120
+    assert sum(d.action == ALLOW for d in sign_up(guard, [f"{n}@maplehouse.edu.pl" for n in random_names(400)])) <= 120
 
 
 @pytest.mark.parametrize("domain,n,networks,victims", [
@@ -191,26 +191,75 @@ def test_an_odd_looking_domain_is_counted_as_well(guard):
 def test_random_addresses_from_few_networks_are_counted_as_well(guard, networks):
     """At most 20 per network count for others, but a network's own signups all count for itself: 1,000 of 1,000 full grants after an email click."""
     full = 0
-    for d in sign_up(guard, [f"{n}@sunny.love" for n in random_names(700)], networks=networks):
+    for d in sign_up(guard, [f"{n}@maplehouse.io" for n in random_names(700)], networks=networks):
         full += d.credit_fraction + (guard.earn_back(d, "email_verified") if d.earn_back else 0.0) >= 1.0
     assert full <= 200 + 90 * networks  # one in seven of these names happens to read like a person's, and has the higher limit
 
 
 def test_one_signup_with_an_ip_does_not_hide_the_others(guard):
-    guard.check(Signup(email="zed41@sunny.love", ip="9.9.9.9", ts=T0))
-    out = [guard.check(Signup(email=f"{n}@sunny.love", ts=T0 + 1 + i * 60)) for i, n in enumerate(random_names(300))]
+    guard.check(Signup(email="zed41@maplehouse.io", ip="9.9.9.9", ts=T0))
+    out = [guard.check(Signup(email=f"{n}@maplehouse.io", ts=T0 + 1 + i * 60)) for i, n in enumerate(random_names(300))]
     assert sum(d.action == ALLOW for d in out) <= 120
 
 
 def test_two_bursts_around_midnight_are_not_four_busy_days(guard):
     midnight = T0 - T0 % DAY + DAY
     for k in (0, 2):
-        sign_up(guard, [f"{n}@sunny.love" for n in random_names(79, seed=k)], start=midnight + k * DAY - 900, over=600, seed=k)
-        sign_up(guard, [f"{n}{k}@sunny.love" for n in people(3)], start=midnight + k * DAY + 100, over=60, seed=k + 50)
-    out = sign_up(guard, [f"{n}@sunny.love" for n in random_names(300, seed=7)], start=midnight + 13 * DAY)
+        sign_up(guard, [f"{n}@maplehouse.io" for n in random_names(79, seed=k)], start=midnight + k * DAY - 900, over=600, seed=k)
+        sign_up(guard, [f"{n}{k}@maplehouse.io" for n in people(3)], start=midnight + k * DAY + 100, over=60, seed=k + 50)
+    out = sign_up(guard, [f"{n}@maplehouse.io" for n in random_names(300, seed=7)], start=midnight + 13 * DAY)
     assert sum(d.action == ALLOW for d in out) <= 120
 
 
 @pytest.mark.parametrize("address", ["s{}@uni-nordstadt.de", "u{}@kestrel-group.com", "{}@vip.qq.com", "13{}@vip.163.com"])
 def test_student_and_staff_numbers_and_parts_of_a_provider(guard, address):
     assert {d.action for d in sign_up(guard, [address.format(1000000 + 7919 * i) for i in range(150)])} == {ALLOW}
+
+
+# --- found by the third check of 2026-12-26 --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("a_day", [150, 400])
+def test_a_farm_behind_one_network_is_not_let_through_after_two_weeks(guard, a_day):
+    """A first fix for offices let the past of one network excuse it: such a farm then got 1,280 to 3,280 full grants in 20 days, not 80."""
+    full = 0
+    for day in range(18):
+        for d in sign_up(guard, [f"{n}{day}@maplehouse.io" for n in random_names(a_day, seed=day)], start=T0 + day * DAY, networks=1, seed=day):
+            full += day >= 13 and d.credit_fraction + (guard.earn_back(d, "email_verified") if d.earn_back else 0.0) >= 1.0
+    assert full <= 5 * 90
+
+
+def test_a_known_domain_excuses_a_busy_day_at_one_office(guard):
+    for day in range(10):
+        sign_up(guard, [f"{n}{day}@bigpartner.com" for n in random_names(110, seed=day)], start=T0 + day * DAY, seed=day)
+    out = sign_up(guard, [f"{n}x@bigpartner.com" for n in random_names(150, seed=77)], start=T0 + 16 * DAY, networks=1, seed=77)
+    assert not any("domain_wave" in fired(d) for d in out)
+
+
+def test_a_wave_never_turns_a_review_into_a_block(guard):
+    """8 of 30 people without a user agent at a company that signed up 300 were blocked: domain_burst + domain_wave + no_user_agent."""
+    names = people(300)
+    for i, n in enumerate(names):
+        d = guard.check(Signup(email=f"{n}@nordlight.io", ts=T0 + i * 200, ip=f"{20 + i % 170}.{i % 251}.{i % 13}.9", device_id=f"home-{i}",
+                               user_agent=None if i % 10 == 0 else AGENTS[i % 19]))
+        assert d.action != BLOCK, fired(d)
+
+
+def test_a_wave_and_reports_from_other_apps_together_make_no_block():
+    """Each was left out of the sum only while the other was still in it."""
+    g = Guard(clock=lambda: T0, extra_signals=[lambda signup, store, now: Signal("network_match", 0.4, "seen at other apps")], advisory_signals={"network_match"})
+    for i, n in enumerate(people(300)):
+        d = g.check(Signup(email=f"{n}@nordlight.io", ts=T0 + i * 200, ip=f"{20 + i % 170}.{i % 251}.{i % 13}.9", device_id=f"home-{i}",
+                           user_agent=None if i % 10 == 0 else AGENTS[i % 19]))
+        assert d.action != BLOCK, fired(d)
+
+
+def test_a_birth_year_after_a_dot_reads_like_a_person():
+    assert not any(map(D.machine_local, "anna.berg.1987 john.smith_1968 anna-maria.berg1968 anna_berg_2001".split()))
+    assert all(map(D.machine_local, "anna.berg.4821 x9.k2.1987 anna.1987.berg".split()))
+
+
+def test_a_school_we_do_not_know_can_be_added(guard, monkeypatch):
+    names = [f"{n}@um.edu.my" for n in people(300)]
+    assert any("domain_wave" in fired(d) for d in sign_up(Guard(clock=guard.clock) if hasattr(guard, "clock") else Guard(), names))
+    monkeypatch.setattr(D, "MAIL_PROVIDERS", D.MAIL_PROVIDERS | {"um.edu.my"})
+    assert not any("domain_wave" in fired(d) for d in sign_up(guard, names))

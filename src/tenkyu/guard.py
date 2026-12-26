@@ -702,20 +702,17 @@ class Guard:
         score = 1.0 - keep
         action = BLOCK if score >= self.block_at else REVIEW if score >= self.review_at else ALLOW
         firing = [s for s in sigs if s.score > 0]
-        if action == BLOCK and self.advisory_signals:
-            own_keep = 1.0
-            for s in sigs:
-                if s.name not in self.advisory_signals:
-                    own_keep *= 1.0 - max(0.0, min(1.0, s.score if isinstance(s.score, (int, float)) and not math.isnan(s.score) else 0.0))
-            if 1.0 - own_keep < self.block_at:
-                action = REVIEW  # evidence from outside (advisory_signals) never produces a block that your own signals would not
-        if action == BLOCK and burst_sig is not None and burst_sig.score > 0:
-            rest = 1.0
-            for s in sigs:
-                if s is not burst_sig:
-                    rest *= 1.0 - max(0.0, min(1.0, s.score if isinstance(s.score, (int, float)) and not math.isnan(s.score) else 0.0))
-            if 1.0 - rest < self.block_at:
-                action = REVIEW  # webhook_burst can tip a review (with another signal), never a block the other signals would not make
+        if action == BLOCK:
+            # Evidence from outside (advisory_signals), webhook_burst and domain_wave can tip a review, also together, but never make a block
+            # that the other signals would not make.
+            tips = [s for s in sigs if s.name in self.advisory_signals or (s.score > 0 and (s is wave or s is burst_sig))]
+            if tips:
+                rest = 1.0
+                for s in sigs:
+                    if not any(s is t for t in tips):
+                        rest *= 1.0 - max(0.0, min(1.0, s.score if isinstance(s.score, (int, float)) and not math.isnan(s.score) else 0.0))
+                if 1.0 - rest < self.block_at:
+                    action = REVIEW
         if action == BLOCK and firing and all(_is_soft(s, soft_ids) for s in firing):
             action = REVIEW  # a shared device and a busy network look like a household or a campus: never a block alone
         if action == REVIEW and firing and all(s.name == "domain_burst" and id(s) in builtin_ids for s in firing):

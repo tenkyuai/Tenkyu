@@ -15,6 +15,7 @@ from .guard import ALLOW, BLOCK, REVIEW, Decision, Guard, Signup
 
 MAX_ROWS = 500_000
 SAMPLE_CSV = __import__("pathlib").Path(__file__).resolve().parent / "data" / "sample_signups.csv"
+SAMPLES = {"farms": SAMPLE_CSV, "wave": SAMPLE_CSV.with_name("sample_wave.csv")}  # the second one: benchmarks/wave_sample_gen.py
 NEUTRAL_UA = "Mozilla/5.0 (tenkyu audit: no user-agent column)"
 ALIASES = {
     "email": ("email", "email_address", "email address", "e-mail", "user_email", "primary_email_address", "mail"),
@@ -122,6 +123,16 @@ def audit_csv(path, links: Optional[Dict[str, str]] = None, guard: Optional[Guar
     used = {c for c in cols.values() if c} | set(links.values())
     unused = tuple(h for h in reader.fieldnames if h not in used)
     return AuditResult(len(rows), bad, out, cols["ua"] is not None, cols["ip"] is not None, cols["device"] is not None, unused)
+
+
+def actions_by_label(path, result: AuditResult) -> dict:
+    """For a made-up export that says who is who (a label column, farmer or real): how many of each were allowed, reviewed and blocked."""
+    action = {i: d.action for i, d in result.decisions}
+    out = {kind: {ALLOW: 0, REVIEW: 0, BLOCK: 0} for kind in ("fakes", "real")}
+    with open(path, newline="", encoding="utf-8-sig") as fh:
+        for i, row in enumerate(csv.DictReader(fh)):
+            out["fakes" if row["label"] == "farmer" else "real"][action[i]] += 1
+    return out
 
 
 def write_flagged(path_in, result: AuditResult, path_out) -> int:

@@ -51,12 +51,12 @@ BURST_WORDS_TIER = (3, 0.15)
 
 # domain_wave: many mailboxes in a day on ONE domain that is nobody's mail provider. A wildcard mail domain gives a farm as many inboxes
 # as it wants, each with its own IP and device; the domain is the one thing it cannot vary for free.
-WAVE_FLOOR = 80  # full grants on one domain in 24 h, for an address that does not read like a person's (machine_local)
+WAVE_FLOOR = 80  # signups on one domain in 24 h (which ones count: domain_wave), for an address that does not read like a person's (machine_local)
 WAVE_ANYONE = 200  # ... and for any address: up to here a company may sign up its whole staff in a day (guard.CROWD_MAX_PER_DAY); from
                    # here on an address that does not read like a person's gets nothing before a phone or card
 WAVE_SCORE = 0.4  # reviewed alone; the guard marks it soft, so it never blocks alone
 WAVE_PER_NETWORK = 20  # one /24 (or /48) adds at most this many to a domain's count: an office, a school, or a rival with a few proxies
-WAVE_FACTOR = 2  # not a wave when the domain already brought half of today's number ...
+WAVE_FACTOR = 2  # not a wave when the domain already brought half of today's number (in steps of _WAVE_TIERS, so sometimes a quarter) ...
 WAVE_KNOWN_DAYS = 5  # ... on this many days ...
 WAVE_KNOWN_AFTER = 7  # ... more than a week ago (somebody who comes every day is left alone within two weeks) ...
 WAVE_MEMORY = 30  # ... and within the last month
@@ -596,11 +596,12 @@ def _day_key(domain: str) -> str:
 
 def shared_by_strangers(domain: str) -> bool:
     """True when many addresses at `domain` say nothing about each other: a mail provider (or a part of one: vip.qq.com), or a school
-    under an ending that only schools get. Under other school endings (edu.pl) anybody can buy a name."""
-    if _EDU_RE.search(domain):
-        return bool(_SCHOOLS_ONLY.search(domain))
+    under an ending that only schools get. Under other school endings anybody can buy a name (edu.pl), or we do not know: such a school
+    can be added to MAIL_PROVIDERS."""
     parts = domain.split(".")
-    return well_known_domain(domain) or any(p in WELL_KNOWN_PROVIDERS or p in MAIL_PROVIDERS for p in (".".join(parts[i:]) for i in range(len(parts) - 1)))
+    if any(p in WELL_KNOWN_PROVIDERS or p in MAIL_PROVIDERS for p in (".".join(parts[i:]) for i in range(len(parts) - 1))):
+        return True
+    return bool(_SCHOOLS_ONLY.search(domain)) if _EDU_RE.search(domain) else well_known_domain(domain)
 
 
 def new_domain_signals(store, now, domain, blind=lambda v: v) -> list:
@@ -651,9 +652,9 @@ _LOCAL_VOWELS = re.compile(r"[aeiouy]")
 def machine_local(local: str) -> bool:
     """True when the part before the @ does not read like one a company gives its staff (anna.berg, aberg, anna2): four or more digits
     (anna48213), letters and digits mixed (x9k2p3), or five or more letters without a vowel (kqzvt). A student or staff number (s1234567,
-    ab1234) or a year at the end (anna.berg1987) is not. Says nothing alone: plenty of real people have such an address at a mail provider. A farmer can write names or numbers instead,
+    ab1234) or a year at the end (anna.berg1987, anna.berg.1987) is not. Says nothing alone: plenty of real people have such an address at a mail provider. A farmer can write names or numbers instead,
     and then WAVE_ANYONE is the limit."""
-    if re.fullmatch(r"[a-z]{0,3}\d{4,12}|[a-z]+[._-]?[a-z]*(19|20)\d\d", local):
+    if re.fullmatch(r"[a-z]{0,3}\d{4,12}|[a-z]+(?:[._-][a-z]+)*[._-]?(?:19|20)\d\d", local):
         return False
     if sum(c.isdigit() for c in local) >= 4 or re.search(r"[a-z]\d+[a-z]|\d[a-z]+\d|^\d+[a-z]", local):
         return True
@@ -663,13 +664,13 @@ def machine_local(local: str) -> bool:
 
 def domain_wave(store, now, norm_email, net=None, blind=lambda v: v) -> tuple:
     """(`domain_wave` (0.4) or None, whether to hold all credit). It fires when the domain of `norm_email` is not shared by strangers and
-    took >= WAVE_FLOOR full grants in 24 hours (WAVE_ANYONE when this address reads like a person's, or is at an alias service), and never
+    took >= WAVE_FLOOR signups in 24 hours (WAVE_ANYONE when this address reads like a person's, or is at an alias service), and never
     took nearly as many before. Call BEFORE `record_wave`.
 
-    Only full grants count (and reviews that an email releases, which the owner of a domain can always give, or that only this signal
-    made), at most WAVE_PER_NETWORK from one network: a rival who sends made-up addresses at a company's domain from a few machines does
+    Allowed signups count, and reviews that an email releases (the owner of a domain can always give that) or in which this signal fired,
+    also the ones held at no credit; blocked ones do not. At most WAVE_PER_NETWORK count from one network: a rival who sends made-up addresses at a company's domain from a few machines does
     not start a wave for the company's staff. For an address that does not read like a person's, everything from its own network `net`
-    counts. A very large company whose staff signs up on one day from home looks like a wave, which is why this is only ever a review
+    counts, and that network's own past is no excuse: a farm behind one server would only have to wait two weeks. A very large company whose staff signs up on one day from home looks like a wave, which is why this is only ever a review
     with a way back; and a wave that goes on for two weeks looks like a mail provider or a partner and is let through."""
     if not isinstance(norm_email, str) or "@" not in norm_email:
         return None, False
