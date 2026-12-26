@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import csv
 import math
+import os
+import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -74,7 +76,6 @@ class AuditResult:
     def summary(self, grant_usd: float = 0.0) -> dict:
         acts = Counter(d.action for _, d in self.decisions)
         flagged = acts[REVIEW] + acts[BLOCK]
-        import re
         reasons = Counter(re.sub(r"\d+", "N", r) for _, d in self.decisions if d.action != ALLOW for r in d.reasons[:1])
         n = len(self.decisions)
         return {"signups": n, "unreadable_rows": self.bad_rows, "allow": acts[ALLOW], "review": acts[REVIEW], "block": acts[BLOCK],
@@ -135,15 +136,28 @@ def actions_by_label(path, result: AuditResult) -> dict:
     return out
 
 
+def _no_formula(cell) -> str:
+    """The rows in --out are the ones an attacker wrote: a cell that a spreadsheet would run gets an apostrophe. Numbers and phones stay."""
+    text = "" if cell is None else str(cell)
+    return "'" + text if text[:1] in ("=", "@", "\t", "\r") or (text[:1] in ("+", "-") and not re.fullmatch(r"[+-][\d\s().-]*", text)) else text
+
+
+def same_file(a, b) -> bool:
+    return os.path.exists(b) and os.path.samefile(a, b)
+
+
 def write_flagged(path_in, result: AuditResult, path_out) -> int:
-    """Copy the flagged rows of the original CSV to path_out with tenkyu_action, tenkyu_score and tenkyu_reason added."""
+    """Copy the flagged rows of the original CSV to path_out with tenkyu_action, tenkyu_score and tenkyu_reason added. Never onto the export itself."""
+    if same_file(path_in, path_out):
+        raise ValueError("--out is the export itself; give another file name")
     flagged = {i: d for i, d in result.decisions if d.action != ALLOW}
-    with open(path_in, newline="", encoding="utf-8-sig", errors="replace") as fh, open(path_out, "w", newline="", encoding="utf-8") as fo:
+    with open(path_in, newline="", encoding="utf-8-sig", errors="replace") as fh:
         reader = csv.DictReader(fh, strict=True)
-        w = csv.DictWriter(fo, fieldnames=list(reader.fieldnames) + ["tenkyu_action", "tenkyu_score", "tenkyu_reason"])
-        w.writeheader()
-        for i, row in enumerate(reader):
-            d = flagged.get(i)
-            if d:
-                w.writerow({**row, "tenkyu_action": d.action, "tenkyu_score": f"{d.score:.2f}", "tenkyu_reason": d.reasons[0] if d.reasons else ""})
+        header = list(reader.fieldnames)
+        rows = [(row, flagged[i]) for i, row in enumerate(reader) if i in flagged]  # all read before the first write
+    with open(path_out, "w", newline="", encoding="utf-8") as fo:
+        w = csv.writer(fo)
+        w.writerow([_no_formula(h) for h in header] + ["tenkyu_action", "tenkyu_score", "tenkyu_reason"])
+        for row, d in rows:  # cells beyond the header (a comma at the end of the line) have no column and are left out
+            w.writerow([_no_formula(row[h]) for h in header] + [d.action, f"{d.score:.2f}", _no_formula(d.reasons[0] if d.reasons else "")])
     return len(flagged)

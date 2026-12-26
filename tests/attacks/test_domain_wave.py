@@ -263,3 +263,18 @@ def test_a_school_we_do_not_know_can_be_added(guard, monkeypatch):
     assert any("domain_wave" in fired(d) for d in sign_up(Guard(clock=guard.clock) if hasattr(guard, "clock") else Guard(), names))
     monkeypatch.setattr(D, "MAIL_PROVIDERS", D.MAIL_PROVIDERS | {"um.edu.my"})
     assert not any("domain_wave" in fired(d) for d in sign_up(guard, names))
+
+
+def test_a_trusted_company_is_never_a_wave_and_only_that():
+    """A rival with ten networks could put a company's whole staff on a phone check. The app can name the companies it knows."""
+    names = people(240)
+    for company, trusted, rest in (("corp-example.com", (), 40), ("corp-example.com", ("Corp-Example.com",), 0), ("corp-example.com", ("other.com",), 40),
+                                   ("münchen-werk.de", ("xn--mnchen-werk-thb.de",), 0),
+                                   ("\u0441orp-example.com", ("corp-example.com",), 40)):  # a Cyrillic look-alike is another domain
+        g = Guard(clock=lambda: T0, trusted_domains=trusted)
+        sign_up(g, [f"{a}@{company}" for a in names[:200]], over=0.5 * DAY, networks=10)
+        staff = sign_up(g, [f"{a}@{'eng.' * (i % 2)}{company}" for i, a in enumerate(names[200:])], start=T0 + 0.6 * DAY, over=0.2 * DAY, seed=3)
+        assert sum("domain_wave" in fired(d) for d in staff) == rest
+        assert not company.isascii() or sum(d.action == ALLOW for d in staff) == 40 - rest
+    bots = [g.check(Signup(email=f"{a}@{company}", ip="198.51.100.7", user_agent="curl/8", ts=T0 + DAY + i)) for i, a in enumerate(names[:8])]
+    assert bots[-1].action == BLOCK  # every other rule stays

@@ -234,7 +234,7 @@ class Guard:
                  starter_fraction: Optional[float] = None, surge_threshold: Optional[int] = None,
                  shadow: bool = False, log=None, link_secret: Optional[bytes] = None,
                  network_daily_cap: Optional[int] = NETWORK_DAILY_CAP, default_country_code: Optional[str] = None,
-                 advisory_signals=(), unmarked_block_signals=()):
+                 advisory_signals=(), unmarked_block_signals=(), trusted_domains=()):
         """starter_fraction: cap on credit_fraction for signups without a verified phone or card link
         (for example 0.5). surge_threshold: when this many unverified signups are released credits within an
         hour, the next ones get credit_fraction 0 until verified. shadow: score and record everything, but
@@ -244,7 +244,7 @@ class Guard:
         HMAC-SHA256 instead of plain SHA-256, so a leaked store cannot be reversed by guessing phone numbers.
         Keep it stable: changing it stops old links from matching.
         network_daily_cap: at most this many full grants (decisions that stay allow) per /24 network (/48 for IPv6)
-        in 24 hours, 20 by default. Further signups from that network that would be allow become review (partial
+        in 24 hours, 30 by default. Further signups from that network that would be allow become review (partial
         credit, reason `network_daily_cap`) until the day's grants age out. It never blocks and never touches a
         signup that is already review or block. Pass None to turn it off.
         default_country_code: calling code ("972", "+1") of the country whose national phone numbers (`0501234567`)
@@ -258,7 +258,11 @@ class Guard:
         a review (with a verified phone or card as the way back). Use it for evidence you did not collect yourself, such as
         a report from another app. unmarked_block_signals: names of weak signals (a household, a shared device); a block made
         only of them is not remembered as a block, so it cannot be used to refuse the earn_back of someone else's signup
-        (a third party sending aliases of an address). Both are empty by default, which keeps the earlier behaviour."""
+        (a third party sending aliases of an address). Both are empty by default, which keeps the earlier behaviour.
+        trusted_domains: email domains of companies you know (their subdomains count too). `domain_wave` never fires for an address there,
+        so a customer that signs up its whole staff in a day, or a rival who sends made-up addresses at that domain, costs its people
+        nothing. Every other rule stays on. Only list a domain whose owner you trust: whoever runs it can make any number of addresses."""
+        self.trusted_domains = frozenset(map(D.ascii_name, S.clean_domains(trusted_domains)))
         self.advisory_signals = frozenset(str(n) for n in advisory_signals)
         self.unmarked_block_signals = frozenset(str(n) for n in unmarked_block_signals)
         if network_daily_cap is not None and (isinstance(network_daily_cap, bool) or not isinstance(network_daily_cap, int) or network_daily_cap < 1):
@@ -620,7 +624,8 @@ class Guard:
                 soft_ids.add(id(ds))  # weak on their own: a real company with an odd name must never block on them
                 crowd_ids.add(id(ds))
         wave, wave_hold = None, False
-        if dom and not any(s is not None and s.name == "disposable_email" and s.score > 0 for s in found):
+        if dom and not (self.trusted_domains and S._domain_listed(D.ascii_name(dom), self.trusted_domains)) and not any(
+                s is not None and s.name == "disposable_email" and s.score > 0 for s in found):
             wave, wave_hold = D.domain_wave(st, now, norm, net=net, blind=blind)
             if wave is not None:
                 found.append(wave)

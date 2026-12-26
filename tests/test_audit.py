@@ -143,6 +143,26 @@ def test_sample_takes_only_known_names(capsys):
         main(["audit", "--sample", "signups.csv"])
 
 
+def test_out_never_empties_the_export(tmp_path, capsys):
+    p = tmp_path / "s.csv"
+    p.write_text("email,created_at\na@mailinator.com,1700000000\n")
+    (tmp_path / "link.csv").symlink_to(p)
+    for out in (p, tmp_path / "link.csv"):
+        assert main(["audit", str(p), "--out", str(out)]) == 2
+        assert p.read_text() == "email,created_at\na@mailinator.com,1700000000\n"
+    assert "another file name" in capsys.readouterr().err
+    assert main(["audit", str(p), "--out", str(tmp_path / "no" / "o.csv")]) == 3
+
+
+def test_out_takes_lines_with_a_comma_at_the_end_and_defuses_formulas(tmp_path):
+    p, o = tmp_path / "s.csv", tmp_path / "o.csv"
+    p.write_text('email,created_at,user_agent,phone,balance\n"=HYPERLINK(1)@mailinator.com",1700000000,"+cmd|x",+972 50-123,-5,\n')
+    assert main(["audit", str(p), "--out", str(o)]) == 0
+    row, = csv.DictReader(o.open())
+    assert row["email"] == "'=HYPERLINK(1)@mailinator.com" and row["user_agent"] == "'+cmd|x"
+    assert row["phone"] == "+972 50-123" and row["balance"] == "-5" and row["tenkyu_action"] == "block"
+
+
 def test_no_csv_and_no_sample_exits_2(capsys):
     assert main(["audit"]) == 2
 

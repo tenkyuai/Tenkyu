@@ -398,6 +398,14 @@ def _clean(raw: object) -> Optional[str]:
     return d
 
 
+def ascii_name(domain: str) -> str:
+    """The one exact name of a domain (münchen.de and xn--mnchen-3ya.de are the same). Unlike `_canonical` it folds no look-alikes."""
+    try:
+        return domain if domain.isascii() else domain.encode("idna").decode("ascii")
+    except UnicodeError:
+        return domain
+
+
 def _registrable_label(labels: list) -> str:
     if len(labels) >= 3 and labels[-2] in _SLD_LABELS and len(labels[-1]) == 2:
         return labels[-3]

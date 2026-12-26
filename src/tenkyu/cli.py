@@ -9,7 +9,7 @@ from typing import List, Optional
 
 from . import __version__
 from .guard import ALLOW, BLOCK, REVIEW, Guard, Signup
-from .audit import SAMPLES, audit_csv, actions_by_label, write_flagged
+from .audit import SAMPLES, audit_csv, actions_by_label, same_file, write_flagged
 from .decision_log import read_log, summarize
 from .evaluate import PRESETS, evaluate_csv, format_report
 from .shadow_report import format_shadow_report, shadow_report, write_template
@@ -127,6 +127,8 @@ def run_audit(args, out=None) -> int:
         print("tenkyu: give a CSV file, or --sample to try it on bundled synthetic data", file=sys.stderr)
         return 2
     try:
+        if args.out and same_file(args.csv, args.out):
+            raise ValueError("--out is the export itself; give another file name")
         res = audit_csv(args.csv, links)
     except OSError as e:
         print(f"tenkyu: cannot read {args.csv}: {e.strerror or e}", file=sys.stderr)
@@ -136,7 +138,11 @@ def run_audit(args, out=None) -> int:
         return 2
     s = res.summary(args.grant)
     if args.out:
-        s["flagged_rows_written"] = write_flagged(args.csv, res, args.out)
+        try:
+            s["flagged_rows_written"] = write_flagged(args.csv, res, args.out)
+        except OSError as e:
+            print(f"tenkyu: cannot write {args.out}: {e.strerror or e}", file=sys.stderr)
+            return EXIT_DB_ERROR
     truth = actions_by_label(args.csv, res) if args.sample == "wave" else None
     if truth:
         s["truth"] = truth
