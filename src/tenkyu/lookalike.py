@@ -19,7 +19,7 @@ from importlib import resources
 from typing import Dict, Optional, Tuple
 
 from . import signals
-from .signals import Signal, _clean_text, _MAX_RAW_EMAIL
+from .signals import Signal, _clean_text_capped, _INVISIBLE_RE, _MAX_RAW_EMAIL
 
 _DATA_FILE = "confusables.txt"
 _MAX_INPUT = 1024  # characters of a domain we are willing to look at; a real domain is at most 253
@@ -110,7 +110,10 @@ def _prepare(domain: object) -> Optional[str]:
     if not isinstance(domain, str) or len(domain) > _MAX_INPUT:
         return None
     try:
-        text = _clean_text(domain).strip().translate(_DOTS).casefold().rstrip(".")
+        cleaned = _clean_text_capped(domain, _MAX_INPUT)
+        if cleaned is None:  # over the cap once NFKC has expanded it
+            return None
+        text = cleaned.strip().translate(_DOTS).casefold().rstrip(".")
         labels = [_decode_label(lb) for lb in text.split(".")]
         out = unicodedata.normalize("NFKC", ".".join(labels)).casefold()
         out.encode("utf-8")
@@ -263,7 +266,10 @@ def _mixed_script_local(local: str) -> bool:
 def _raw_parts(raw_email: object) -> Optional[Tuple[str, str]]:
     if not isinstance(raw_email, str) or len(raw_email) > _MAX_RAW_EMAIL:
         return None
-    local, at, domain = _clean_text(raw_email).strip().rpartition("@")
+    cleaned = _clean_text_capped(raw_email, _MAX_RAW_EMAIL)
+    if cleaned is None:
+        return None
+    local, at, domain = cleaned.strip().rpartition("@")
     return (local, domain) if at else None
 
 
@@ -297,6 +303,9 @@ _PROVIDER_PARENTS = ("gmail.com", "googlemail.com", "outlook.com", "hotmail.com"
                      "yahoo.com", "aol.com", "proton.me", "protonmail.com")
 
 
+_FULLWIDTH_RE = re.compile("[\uff01-\uff5e]")
+
+
 def obfuscation_signal(raw_email: object) -> Optional[Signal]:
     """An address written in a disguise no person types by hand: invisible characters or fullwidth letters in the
     raw address, or a made-up subdomain of a big provider (inbox.icloud.com). Each lets one inbox look like many."""
@@ -311,7 +320,7 @@ def obfuscation_signal(raw_email: object) -> Optional[Signal]:
             return Signal("obfuscated_email", 0.75, "invisible characters hidden inside the address")
     if any(0xFF21 <= ord(ch) <= 0xFF3A or 0xFF41 <= ord(ch) <= 0xFF5A for ch in local):
         return Signal("obfuscated_email", 0.6, "email uses fullwidth letters")
-    if any(signals._invisible(ch) or 0xFF01 <= ord(ch) <= 0xFF5E for ch in raw_email):
+    if _INVISIBLE_RE.search(raw_email) or _FULLWIDTH_RE.search(raw_email):
         return Signal("obfuscated_email", 0.3, "email contains invisible or fullwidth characters")
     domain = raw_email.rsplit("@", 1)[1].strip().lower().rstrip(".")
     for parent in _PROVIDER_PARENTS:

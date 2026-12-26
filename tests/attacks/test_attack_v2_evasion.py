@@ -77,7 +77,8 @@ def test_domain_burst_counts_the_registrable_domain_not_each_subdomain():
 def test_documented_limit_word_like_catch_all_domain_spread_alone_is_allowed():
     """Documented limit (Phase 9): 15 mailboxes on one normal-looking domain from 15 networks in 15 minutes looks
     exactly like a big company's staff signing up (the synthetic benchmark's corp.example). domain_burst alone never
-    costs credit; it counts only next to another signal. Pinned so a change is deliberate."""
+    costs credit; it counts only next to another signal. Pinned so a change is deliberate. From 80 a day on see
+    test_domain_wave.py."""
     g = Guard(clock=lambda: T0)
     out = []
     for i, name in enumerate(_names(15)):

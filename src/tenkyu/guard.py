@@ -505,7 +505,7 @@ class Guard:
             return False
         if not isinstance(signup.user_agent, str) or not signup.user_agent.strip():
             return False
-        quiet = {"ip_burst", "ip_velocity", "odd_domain", "domain_burst"} | ({"device_reuse"} if dev_single_net else set())
+        quiet = {"ip_burst", "ip_velocity", "odd_domain", "domain_burst", "domain_wave"} | ({"device_reuse"} if dev_single_net else set())
         return not any(s.score > 0 and not (s.name in quiet and id(s) in builtin_ids) for s in sigs)
 
     @staticmethod
@@ -619,6 +619,13 @@ class Guard:
                     continue
                 soft_ids.add(id(ds))  # weak on their own: a real company with an odd name must never block on them
                 crowd_ids.add(id(ds))
+        wave, wave_hold = None, False
+        if dom and not any(s is not None and s.name == "disposable_email" and s.score > 0 for s in found):
+            wave, wave_hold = D.domain_wave(st, now, norm, net=net, blind=blind)
+            if wave is not None:
+                found.append(wave)
+                soft_ids.add(id(wave))  # never a block alone: a company's staff can look like this
+                # not a crowd signal: whoever owns the domain can read every inbox on it, so the way back is a phone or card
         burst_sig = self._webhook_burst(st, now) if webhook else None
         if burst_sig is not None:
             found.append(burst_sig)
@@ -728,6 +735,8 @@ class Guard:
         if shared_ip_review and action == REVIEW and not verified and decision.credit_fraction > 0:
             # a check with a way back, not a block: no credit until a phone or card is verified (earn_back asks for it)
             decision.credit_fraction, decision.limit = 0.0, "shared address: verify a phone or card to unlock"
+        if wave_hold and action == REVIEW and not verified and decision.credit_fraction > 0:
+            decision.credit_fraction, decision.limit = 0.0, "a wave from one email domain: verify a phone or card to unlock"
         if not verified and decision.credit_fraction > 0:
             if self.surge_threshold is not None and st.count("surge:released", 3600, now) >= self.surge_threshold:
                 decision.credit_fraction, decision.limit = 0.0, "surge guard: verify a phone or card to unlock"
@@ -787,4 +796,6 @@ class Guard:
                 st.add(f"devnet:{dev}", net, ts=now)
             if norm and S.email_domain(norm):
                 D.record_domain(st, now, S.email_domain(norm), norm, blind=blind, net=net)
+                if action == ALLOW or (action == REVIEW and (wave is not None or (earn is not None and earn["requires"] == "email"))):
+                    D.record_wave(st, now, norm, net=net, blind=blind)
         return decision

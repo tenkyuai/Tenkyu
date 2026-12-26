@@ -27,7 +27,7 @@ import unicodedata
 from typing import Optional
 
 from . import lookalike
-from .signals import Signal, well_known_domain
+from .signals import _EDU_RE, WELL_KNOWN_PROVIDERS, Signal, well_known_domain
 
 # --- tunables ---------------------------------------------------------------------------------------------
 
@@ -48,6 +48,19 @@ BURST_TIERS = ((10, 0.45), (5, 0.3))  # (distinct addresses already recorded in 
 # "quick" + "drop" compound that is too ordinary to review on its own): 3 distinct addresses in 24 hours.
 BURST_WORDS_MIN = 0.45
 BURST_WORDS_TIER = (3, 0.15)
+
+# domain_wave: many mailboxes in a day on ONE domain that is nobody's mail provider. A wildcard mail domain gives a farm as many inboxes
+# as it wants, each with its own IP and device; the domain is the one thing it cannot vary for free.
+WAVE_FLOOR = 80  # full grants on one domain in 24 h, for an address that does not read like a person's (machine_local)
+WAVE_ANYONE = 200  # ... and for any address: up to here a company may sign up its whole staff in a day (guard.CROWD_MAX_PER_DAY); from
+                   # here on an address that does not read like a person's gets nothing before a phone or card
+WAVE_SCORE = 0.4  # reviewed alone; the guard marks it soft, so it never blocks alone
+WAVE_PER_NETWORK = 20  # one /24 (or /48) adds at most this many to a domain's count: an office, a school, or a rival with a few proxies
+WAVE_FACTOR = 2  # not a wave when the domain already brought half of today's number ...
+WAVE_KNOWN_DAYS = 5  # ... on this many days ...
+WAVE_KNOWN_AFTER = 7  # ... more than a week ago (somebody who comes every day is left alone within two weeks) ...
+WAVE_MEMORY = 30  # ... and within the last month
+_WAVE_TIERS = (10, 20, 40, 80, 160, 320, 640, 1280)
 
 _MAX_DOMAIN = 253
 _MAX_LABEL = 63
@@ -510,6 +523,46 @@ def disposable_word_score(domain) -> float:
     return round(_word_score(label, labels[-1]), 4)
 
 
+# --- mail providers and alias services -------------------------------------------------------------------
+
+# School endings whose registry gives a name only to schools and universities. edu.pl and others like it are not here: anybody can buy one.
+_SCHOOLS_ONLY = re.compile(r"(^|\.)(edu|k12\.[a-z]{2}\.us|ac\.(uk|nz|jp|kr|il|za|in)|edu\.(au|cn|tw|hk|sg|in|br|tr))$")
+
+# Public mail providers that are not in signals.WELL_KNOWN_PROVIDERS: many people on one of these are strangers, not a wave. They get
+# nothing else from this list. Sign in with Apple gives one relay address per Apple account and app, so it belongs here too.
+MAIL_PROVIDERS = frozenset("""privaterelay.appleid.com appleid.com mail.com email.com hey.com zohomail.com zohomail.eu fastmail.fm mailbox.org posteo.de
+startmail.com runbox.com hushmail.com tuta.com tutamail.com keemail.me proton.ch disroot.org riseup.net gmx.at gmx.ch gmx.us gmx.fr gmx.es
+hotmail.fr hotmail.de hotmail.it hotmail.es hotmail.co.uk hotmail.be hotmail.nl hotmail.ca hotmail.se hotmail.no hotmail.dk hotmail.fi
+hotmail.gr hotmail.ch hotmail.co.jp hotmail.co.th hotmail.com.ar hotmail.com.br hotmail.com.tr hotmail.com.au hotmail.com.mx hotmail.co.il
+outlook.fr outlook.de outlook.it outlook.es outlook.be outlook.dk outlook.ie outlook.jp outlook.kr outlook.pt outlook.sa outlook.in outlook.at
+outlook.cz outlook.hu outlook.co.id outlook.co.il outlook.co.th outlook.com.ar outlook.com.au outlook.com.br outlook.com.gr outlook.com.tr
+outlook.com.vn outlook.my outlook.ph outlook.sg outlook.cl outlook.lv outlook.ro outlook.sk live.fr live.de live.it live.nl live.be live.ca
+live.se live.no live.dk live.at live.ie live.jp live.cn live.co.uk live.co.za live.com.au live.com.ar live.com.mx live.com.pt live.com.my
+live.com.sg live.ru live.in windowslive.com passport.com yahoo.com.hk aol.co.uk aol.de aol.fr aim.com foxmail.com sina.cn sohu.com 139.com 189.cn
+wo.cn 21cn.com tom.com aliyun.com vip.163.com 188.com internet.ru xmail.ru lenta.ru i.ua meta.ua bigmir.net tut.by email.cz centrum.cz
+post.cz volny.cz azet.sk zoznam.sk centrum.sk op.pl vp.pl poczta.onet.pl gazeta.pl tlen.pl go2.pl freemail.hu citromail.hu indamail.hu mail.ee
+inbox.lv inbox.lt mail.lt wanadoo.fr neuf.fr bbox.fr numericable.fr aliceadsl.fr club-internet.fr arcor.de online.de vodafone.de alice.de
+versanet.de kabelmail.de tiscali.it alice.it tin.it tim.it fastwebnet.it email.it inwind.it iol.it poste.it terra.es telefonica.net ono.com
+sapo.pt mail.pt netcabo.pt uol.com.br bol.com.br terra.com.br ig.com.br globo.com globomail.com r7.com oi.com.br zipmail.com.br prodigy.net.mx
+fibertel.com.ar arnet.com.ar speedy.com.ar ciudad.com.ar vtr.net une.net.co cantv.net kpnmail.nl kpnplanet.nl planet.nl home.nl hetnet.nl
+upcmail.nl xs4all.nl casema.nl chello.nl skynet.be proximus.be scarlet.be voo.be hispeed.ch sunrise.ch gmx.li aon.at chello.at a1.net
+telia.com spray.se tele2.se bredband.net online.no getmail.no mail.dk tdcadsl.dk stofanet.dk kolumbus.fi elisanet.fi luukku.com suomi24.fi
+eircom.net talktalk.net ntlworld.com virginmedia.com blueyonder.co.uk tiscali.co.uk bt.com plus.net sbcglobal.net bellsouth.net cox.net
+charter.net optonline.net earthlink.net mindspring.com juno.com netzero.net frontier.com frontiernet.net windstream.net centurylink.net
+embarqmail.com roadrunner.com rr.com twc.com suddenlink.net sympatico.ca bell.net videotron.ca telus.net cogeco.ca eastlink.ca optusnet.com.au
+optusnet.com telstra.com iinet.net.au tpg.com.au internode.on.net westnet.com.au xtra.co.nz slingshot.co.nz docomo.ne.jp ezweb.ne.jp au.com
+softbank.ne.jp i.softbank.jp nifty.com biglobe.ne.jp ocn.ne.jp so-net.ne.jp excite.co.jp infoseek.jp dreamwiz.com korea.com lycos.co.kr
+pchome.com.tw hinet.net seed.net.tw netvigator.com singnet.com.sg starhub.net.sg streamyx.com indiatimes.com sify.com in.com rediff.com
+vsnl.net mweb.co.za telkomsa.net webmail.co.za vodamail.co.za iafrica.com mynet.com ttmail.com superonline.com turk.net 012.net.il
+netvision.net.il bezeqint.net zahav.net.il barak.net.il otenet.gr forthnet.gr dir.bg gbg.bg siol.net net.hr optinet.hr t-com.hr eunet.rs
+sbb.rs lycos.com excite.com usa.net care2.com""".split())
+
+# Services that hand one person any number of addresses that all reach the same inbox. Honest people use them, so an address there costs
+# nothing by itself; they are counted together in domain_wave.
+RELAY_DOMAINS = frozenset("""mozmail.com duck.com simplelogin.com simplelogin.co simplelogin.fr simplelogin.io aleeas.com slmail.me
+slmails.com silomails.com 8alias.com 8shield.net dralias.com passmail.net passmail.com passinbox.com passfwd.com anonaddy.com anonaddy.me addy.io
+addymail.com 4wrd.cc mailer.me erine.email 33mail.com spamgourmet.com jumpmail.com blurmail.net opayq.com""".split())
+
 # --- store-backed signals --------------------------------------------------------------------------------
 
 def _key(domain: str) -> str:
@@ -519,6 +572,35 @@ def _key(domain: str) -> str:
 
 def _net_key(domain: str) -> str:
     return "domnet:" + registrable_domain(domain)
+
+
+def _wave_name(domain: str) -> str:
+    """The name a domain is counted under in domain_wave. The alias services count as one: a person makes as many addresses there as they
+    like, on whichever of them."""
+    d = registrable_domain(domain)
+    return "~relay" if d in RELAY_DOMAINS else d
+
+
+def _wave_key(domain: str) -> str:
+    return "domwave:" + _wave_name(domain)
+
+
+def _wave_net_key(domain: str, net: str) -> str:
+    return f"domwavenet:{_wave_name(domain)}:{net}"
+
+
+def _day_key(domain: str) -> str:
+    """Remembers on which days a domain reached which of _WAVE_TIERS."""
+    return "domday:" + _wave_name(domain)
+
+
+def shared_by_strangers(domain: str) -> bool:
+    """True when many addresses at `domain` say nothing about each other: a mail provider (or a part of one: vip.qq.com), or a school
+    under an ending that only schools get. Under other school endings (edu.pl) anybody can buy a name."""
+    if _EDU_RE.search(domain):
+        return bool(_SCHOOLS_ONLY.search(domain))
+    parts = domain.split(".")
+    return well_known_domain(domain) or any(p in WELL_KNOWN_PROVIDERS or p in MAIL_PROVIDERS for p in (".".join(parts[i:]) for i in range(len(parts) - 1)))
 
 
 def new_domain_signals(store, now, domain, blind=lambda v: v) -> list:
@@ -556,6 +638,79 @@ def new_domain_signals(store, now, domain, blind=lambda v: v) -> list:
             out.append(Signal("domain_burst", score, f"{seen} distinct addresses from {d} in 24h"))
             break
     return out
+
+
+def _wave_tier(n: int) -> int:
+    """The highest of _WAVE_TIERS that `n` (at least the lowest one) reaches."""
+    return max(t for t in _WAVE_TIERS if t <= n)
+
+
+_LOCAL_VOWELS = re.compile(r"[aeiouy]")
+
+
+def machine_local(local: str) -> bool:
+    """True when the part before the @ does not read like one a company gives its staff (anna.berg, aberg, anna2): four or more digits
+    (anna48213), letters and digits mixed (x9k2p3), or five or more letters without a vowel (kqzvt). A student or staff number (s1234567,
+    ab1234) or a year at the end (anna.berg1987) is not. Says nothing alone: plenty of real people have such an address at a mail provider. A farmer can write names or numbers instead,
+    and then WAVE_ANYONE is the limit."""
+    if re.fullmatch(r"[a-z]{0,3}\d{4,12}|[a-z]+[._-]?[a-z]*(19|20)\d\d", local):
+        return False
+    if sum(c.isdigit() for c in local) >= 4 or re.search(r"[a-z]\d+[a-z]|\d[a-z]+\d|^\d+[a-z]", local):
+        return True
+    letters = re.sub(r"[^a-z]", "", local)
+    return len(letters) >= 5 and letters.isascii() and not _LOCAL_VOWELS.search(letters)
+
+
+def domain_wave(store, now, norm_email, net=None, blind=lambda v: v) -> tuple:
+    """(`domain_wave` (0.4) or None, whether to hold all credit). It fires when the domain of `norm_email` is not shared by strangers and
+    took >= WAVE_FLOOR full grants in 24 hours (WAVE_ANYONE when this address reads like a person's, or is at an alias service), and never
+    took nearly as many before. Call BEFORE `record_wave`.
+
+    Only full grants count (and reviews that an email releases, which the owner of a domain can always give, or that only this signal
+    made), at most WAVE_PER_NETWORK from one network: a rival who sends made-up addresses at a company's domain from a few machines does
+    not start a wave for the company's staff. For an address that does not read like a person's, everything from its own network `net`
+    counts. A very large company whose staff signs up on one day from home looks like a wave, which is why this is only ever a review
+    with a way back; and a wave that goes on for two weeks looks like a mail provider or a partner and is let through."""
+    if not isinstance(norm_email, str) or "@" not in norm_email:
+        return None, False
+    local, domain = norm_email.rsplit("@", 1)
+    d = _clean(domain)
+    if d is None or shared_by_strangers(d):
+        return None, False
+    try:
+        machine = machine_local(local) and registrable_domain(d) not in RELAY_DOMAINS  # every address of an alias service is a random one
+        today = store.count(_wave_key(d), BURST_WINDOW, now)
+        if machine and isinstance(net, str) and net:
+            today = max(today, store.count(_wave_net_key(d, net), BURST_WINDOW, now))
+        if today < WAVE_FLOOR:
+            return None, False
+        if today < WAVE_ANYONE and not machine:
+            return None, False
+        past, day = store.values(_day_key(d), WAVE_MEMORY * 86400.0, now), int(now // 86400)
+        if past:
+            enough = [t for t in _WAVE_TIERS if t >= _wave_tier(max(today // WAVE_FACTOR, _WAVE_TIERS[0]))]
+            busy = sum(any(blind(f"{day - n}:{t}") in past for t in enough) for n in range(WAVE_KNOWN_AFTER + 1, WAVE_MEMORY))
+            if busy >= WAVE_KNOWN_DAYS:
+                return None, False
+    except Exception:  # a broken store must not break sign-up
+        return None, False
+    return Signal("domain_wave", WAVE_SCORE, f"{today} new accounts from {d} in 24h, a domain that never brought that many"), machine and today >= WAVE_ANYONE
+
+
+def record_wave(store, now, norm_email, net=None, blind=lambda v: v) -> None:
+    """Remember a sign-up that counts for `domain_wave` (which see). Call AFTER it."""
+    d = _clean(norm_email.rsplit("@", 1)[-1]) if isinstance(norm_email, str) else None
+    if d is None or shared_by_strangers(d):
+        return
+    if isinstance(net, str) and net:
+        here = store.count(_wave_net_key(d, net), BURST_WINDOW, now)
+        store.add(_wave_net_key(d, net), ts=now)
+        if here >= WAVE_PER_NETWORK:
+            return
+    n = store.count(_wave_key(d), BURST_WINDOW, now) + 1
+    store.add(_wave_key(d), ts=now)
+    if n >= _WAVE_TIERS[0]:
+        _remember(store, now, _day_key(d), f"{int(now // 86400)}:{_wave_tier(n)}", blind, window=WAVE_MEMORY * 86400.0)
 
 
 def record_domain(store, now, domain, norm_email, blind=lambda v: v, net=None) -> None:

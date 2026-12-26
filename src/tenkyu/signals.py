@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Optional
 
 DISPOSABLE_DOMAINS = frozenset("""
@@ -65,6 +66,8 @@ _DOMAIN_CANON = {
     "protonmail.com": "proton.me", "protonmail.ch": "proton.me", "pm.me": "proton.me",
     "me.com": "icloud.com", "mac.com": "icloud.com",
 }
+# One Yandex mailbox has the same address on each of these, and reads "." and "-" in it as the same sign (Yandex Mail help, "Additional addresses").
+_YANDEX_DOMAINS = frozenset("yandex.ru yandex.com yandex.by yandex.kz yandex.ua ya.ru".split())
 _MAX_RAW_EMAIL = 4096  # anything longer cannot become a valid address; do not spend time normalizing it
 
 
@@ -77,9 +80,51 @@ def _invisible(ch: str) -> bool:
             or 0xE0100 <= cp <= 0xE01EF)
 
 
+def _build_invisible_re() -> "re.Pattern[str]":
+    """One compiled pattern for everything `_invisible` accepts (a per-character Python loop cost ~0.1 s on a 70k
+    string). Only the planes that hold format characters are scanned (0, 1, 14); a test checks it against
+    `_invisible` over every code point, so a newer Unicode version cannot drift unnoticed."""
+    cps = [cp for cp in (*range(0x20000), *range(0xE0000, 0xE1000)) if _invisible(chr(cp))]
+    ranges, start = [], None
+    for i, cp in enumerate(cps):
+        if start is None:
+            start = prev = cp
+        elif cp == prev + 1:
+            prev = cp
+        else:
+            ranges.append((start, prev))
+            start = prev = cp
+    if start is not None:
+        ranges.append((start, prev))
+    return re.compile("[" + "".join(f"\\U{a:08x}" if a == b else f"\\U{a:08x}-\\U{b:08x}" for a, b in ranges) + "]")
+
+
+_INVISIBLE_RE = _build_invisible_re()
+
+
+@lru_cache(maxsize=512)
+def _clean_nonascii(value: str, cap: Optional[int]) -> Optional[str]:
+    normalized = unicodedata.normalize("NFKC", value)
+    if cap is not None and len(normalized) > cap:
+        return None  # NFKC can grow a string 18x (U+FDFA): an over-long result is as invalid as an over-long input
+    return _INVISIBLE_RE.sub("", normalized)
+
+
 def _clean_text(value: str) -> str:
-    """NFKC first (fullwidth and other compatibility forms become their plain letters), then drop invisible characters."""
-    return "".join(ch for ch in unicodedata.normalize("NFKC", value) if not _invisible(ch))
+    """NFKC first (fullwidth and other compatibility forms become their plain letters), then drop invisible characters.
+    Pure ASCII needs neither; other strings are cached because one check cleans the same address many times."""
+    if value.isascii():
+        return value
+    return _clean_nonascii(value, None)  # type: ignore[return-value]
+
+
+def _clean_text_capped(value: str, cap: int) -> Optional[str]:
+    """`_clean_text`, but None when the string is over `cap` characters before OR after NFKC."""
+    if len(value) > cap:
+        return None
+    if value.isascii():
+        return value
+    return _clean_nonascii(value, cap)
 
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -98,6 +143,7 @@ def normalize_email(email: object) -> Optional[str]:
     Every domain: "+tag" stripped. Gmail: dots removed, googlemail.com -> gmail.com. Yahoo: "-keyword" stripped.
     Fastmail: anything@user.fastmail.com (or .fm) -> user@fastmail.com (or .fm), one subdomain label only.
     Proton: protonmail.com / protonmail.ch / pm.me -> proton.me. iCloud: me.com / mac.com -> icloud.com.
+    Yandex: yandex.com, .by, .kz, .ua and ya.ru -> yandex.ru, and "-" -> ".".
     Outlook, Hotmail, Live and MSN are separate mailboxes and stay separate.
     The text is first put through Unicode NFKC and stripped of invisible characters (zero-width, soft hyphen,
     combining grapheme joiner), so fullwidth or soft-hyphened writings of a domain collapse to the plain one.
@@ -106,7 +152,10 @@ def normalize_email(email: object) -> Optional[str]:
         return None
     if len(email) > _MAX_RAW_EMAIL:
         return None
-    e = _clean_text(email).strip().lower()
+    cleaned = _clean_text_capped(email, _MAX_RAW_EMAIL)
+    if cleaned is None:  # over the cap once NFKC has expanded it
+        return None
+    e = cleaned.strip().lower()
     try:
         e.encode("utf-8")  # a lone surrogate cannot be stored or hashed: treat it as malformed
     except UnicodeEncodeError:
@@ -125,6 +174,8 @@ def normalize_email(email: object) -> Optional[str]:
         domain = "gmail.com"
     elif _YAHOO_RE.match(domain):
         local = local.split("-", 1)[0]  # Yahoo disposable addresses: base-keyword@yahoo.com
+    elif domain in _YANDEX_DOMAINS:
+        local, domain = local.replace("-", "."), "yandex.ru"
     elif _FASTMAIL_SUB_RE.match(domain):
         local, _, domain = domain.partition(".")  # user.fastmail.com delivers to user@fastmail.com
     else:
@@ -140,7 +191,10 @@ def is_plain(email: object, norm: Optional[str]) -> bool:
     (maya.cohen@gmail.com). Domain-only canonicalization (pm.me, me.com) does not make an address an alias."""
     if not isinstance(email, str) or norm is None or len(email) > _MAX_RAW_EMAIL:
         return False
-    local, _, domain = _clean_text(email).strip().lower().rstrip(".").partition("@")
+    cleaned = _clean_text_capped(email, _MAX_RAW_EMAIL)
+    if cleaned is None:
+        return False
+    local, _, domain = cleaned.strip().lower().rstrip(".").partition("@")
     return ("+" not in local and not (_YAHOO_RE.match(domain) and "-" in local)
             and not _FASTMAIL_SUB_RE.match(domain))
 
